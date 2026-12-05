@@ -5181,7 +5181,7 @@ function alertDialog(title, body, opts) {
 function futureEntryAlert() {
   alertDialog(
     'That time hasn\u2019t happened yet',
-    'This entry\u2019s date and time are in the future, so it wasn\u2019t saved. Check the date and time \u2014 for example, a late-night feed still belongs to today\u2019s date, not tomorrow\u2019s.',
+    'This entry\u2019s date and time are in the future, so it wasn\u2019t saved. Check the date and time. A feed or sleep that ran past midnight belongs to the day it started.',
     { icon: '\u23f0', okLabel: 'Fix it' }
   );
 }
@@ -8119,7 +8119,7 @@ window.smSaveFeed = function(type, ml, mins) {
     ? new Date(now.getTime() - durMin*60000) : now;
   const fmt = (d) => d.toTimeString().slice(0,5);
   state.feedingLog.push({
-    date: today(), time: fmt(startD),
+    date: ((d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(startD), time: fmt(startD),
     endTime: (type==='left'||type==='right') && durMin > 0 ? fmt(now) : '',
     feedType: type,
     leftMin:  type==='left'  ? durMin : 0,
@@ -11081,6 +11081,7 @@ PAGES['feeding'] = function(el) {
       const ptf = window._pendingTimedFeed;
       if (ptf) {
         window._restoringTimedFeed = true;
+        const dd = document.getElementById('f-date'); if (dd && ptf.date) dd.value = ptf.date;
         const ds = document.getElementById('f-time'); if (ds) ds.value = ptf.start;
         const de = document.getElementById('f-endtime'); if (de) de.value = ptf.end;
         if (ptf.side && window.selectFeedType) selectFeedType(ptf.side);
@@ -11306,7 +11307,10 @@ PAGES['feeding'] = function(el) {
     // whole form) can restore them instead of resetting Start to "now". Without
     // this, an 8-second poll firing between stop and save silently loses the
     // real start time.
-    window._pendingTimedFeed = { start: fmt(startD), end: fmt(endD), side: t.side, notes: document.getElementById('f-notes')?.value || '' };
+    const ymd = (d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    // A feed that runs past midnight belongs to the day it STARTED (23:48 to 00:00 is yesterday's date).
+    window._pendingTimedFeed = { date: ymd(startD), start: fmt(startD), end: fmt(endD), side: t.side, notes: document.getElementById('f-notes')?.value || '' };
+    const dd = document.getElementById('f-date'); if (dd) dd.value = ymd(startD);
     window._pendingTimedFeedDismissed = false;
     // Pre-fill the form with the timed values
     const ds = document.getElementById('f-time'); if (ds) ds.value = fmt(startD);
@@ -11316,7 +11320,7 @@ PAGES['feeding'] = function(el) {
     state.activeFeedTimer = { running:false, stoppedAt:Date.now() };
     saveState('activeFeedTimer');
     if (navigator.vibrate) navigator.vibrate([15,40,15]);
-    toast('Timer stopped — review and save');
+    toast('Timer stopped. Review and save');
     // If the top-of-page review card isn't already in the DOM, this is a fresh
     // arrival at the page (e.g. via goStopFeedTimer's navigation from Now) — do a
     // full render so that card actually appears. If it's already there, the user
@@ -11579,6 +11583,8 @@ PAGES['sleep'] = function(el) {
     if (window._sleepTimerInterval) { clearInterval(window._sleepTimerInterval); window._sleepTimerInterval=null; }
     const startD = new Date(t.start), endD = new Date();
     const fmt = (d) => d.toTimeString().slice(0,5);
+    const ymd = (d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    const dd = document.getElementById('s-date'); if (dd) dd.value = ymd(startD);
     const ds = document.getElementById('s-start'); if (ds) ds.value = fmt(startD);
     const de = document.getElementById('s-end'); if (de) de.value = fmt(endD);
     // Auto-set type based on time of day
@@ -11589,7 +11595,7 @@ PAGES['sleep'] = function(el) {
     saveState('activeSleepTimer');
     renderSleepTimer();
     if (navigator.vibrate) navigator.vibrate([15,40,15]);
-    toastSuccess('Sleep timed — review and save');
+    toastSuccess('Sleep timed. Review and save');
   };
   window.addSleep = () => {
     const bi=parseInt(document.getElementById('s-baby')?.value||'0');
@@ -11605,7 +11611,7 @@ PAGES['sleep'] = function(el) {
     const bi=parseInt(document.getElementById('s-baby')?.value||'0');
     const now=new Date(); const end=now.toTimeString().slice(0,5);
     const st=new Date(now-mins*60000); const start=st.toTimeString().slice(0,5);
-    state.sleepLog.push({date:today(),start,end,type,quality:'Good',notes:'Quick',babyIdx:bi});
+    state.sleepLog.push({date:((d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(st),start,end,type,quality:'Good',notes:'Quick',babyIdx:bi});
     saveState('sleepLog'); render();
     toast((isMultiples()?babyLabel(bi)+': ':'')+(mins>=60?Math.floor(mins/60)+'h'+(mins%60?mins%60+'m':''):mins+'m')+' '+type.toLowerCase()+' logged!');
   };
