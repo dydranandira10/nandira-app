@@ -3481,7 +3481,7 @@ function deepMerge(local, remote) {
       result[key] = unionLogArrays(local[key], remote[key], deadIds);
     } else if (key === 'deletedIds') {
       // handled above
-    } else if (key === 'activeFeedTimer' || key === 'activeSleepTimer') {
+    } else if (key === 'activeFeedTimer' || key === 'activeSleepTimer' || key === 'activeSolidsTimer') {
       // Live session state, not a simple setting — the generic "remote wins"
       // scalar rule caused a real bug here: if phone A stops a timer and syncs
       // immediately, but phone B's pending sync still has the OLD "running"
@@ -3638,6 +3638,7 @@ function defaultState() {
   // (Firebase RTDB deletes null keys, which would break stop-propagation).
   activeFeedTimer: { running:false },   // or {running:true, start:ms, side}
   activeSleepTimer: { running:false },  // or {running:true, start:ms}
+  activeSolidsTimer: { running:false }, // or {running:true, start:ms, foods, custom, meal, babyIdx}
   // Nav
   navSlots: ['now','feeding','sleep','diaper'],
   // Budget
@@ -14431,11 +14432,11 @@ function renderSolidsHistory(logs) {
     const am = solidAmountMeta(e.amount), rx = solidReactionMeta(e.reaction);
     const names = (e.foods||[]).map(foodName).concat(e.customFoods||[]);
     const foodNames = names.join(', ') || '—';
-    const detail = (e.meal?('<b>'+e.meal+'</b> · '):'') + foodNames + (e.grams?(' · '+e.grams+'g'):'');
+    const detail = (e.meal?('<b>'+e.meal+'</b> · '):'') + foodNames + (e.grams?(' · '+e.grams+'g'):'') + (e.ml?(' · '+e.ml+'ml'):'');
     const meta = [am[2]?am[2]+' '+am[1]:'', rx[2]?rx[2]+' '+rx[1]:''].filter(Boolean).join('  ·  ');
     rows += '<div class="loghist-row">'+
       '<span class="lh-date">'+dateShort+'</span>'+
-      '<span class="lh-time">'+(e.time||'—')+'</span>'+
+      '<span class="lh-time">'+(e.time||'—')+(e.endTime?'<br><span style="font-size:11px;color:var(--ink-3);font-weight:500">to '+e.endTime+'</span>':'')+'</span>'+
       '<span class="lh-main">'+detail+(meta?'<br><span style="font-size:12px;color:var(--ink-3);font-weight:500">'+meta+'</span>':'')+(e.notes?'<br><span style="font-size:12px;color:var(--ink-3);font-weight:400">'+e.notes+'</span>':'')+'</span>'+
       '<button class="lh-del" onclick="delSolidMeal('+realIdx+')" aria-label="Delete meal entry">×</button>'+
     '</div>';
@@ -16813,8 +16814,9 @@ body.v15-min #v23-mini,body:has(.bottom-nav.v15-min) #v23-mini{bottom:calc(52px 
     el.addEventListener('click',function(e){
       var st=el.getAttribute('data-k');
       if(e.target.closest('.m-s')){ e.stopPropagation();
-        try{ if(st==='sleep'){ if(window.b54SleepStop) window.b54SleepStop(); else { if(typeof navTo==='function') navTo('sleep'); setTimeout(function(){ if(window.stopSleepTimer) window.stopSleepTimer(); },80); } } else if(typeof goStopFeedTimer==='function') goStopFeedTimer(); }catch(x){}
+        try{ if(st==='solids'){ if(window.v95SolidsStop) window.v95SolidsStop(); } else if(st==='sleep'){ if(window.b54SleepStop) window.b54SleepStop(); else { if(typeof navTo==='function') navTo('sleep'); setTimeout(function(){ if(window.stopSleepTimer) window.stopSleepTimer(); },80); } } else if(typeof goStopFeedTimer==='function') goStopFeedTimer(); }catch(x){}
         return; }
+      if(st==='solids'){ try{ if(typeof navTo==='function') navTo('solids'); }catch(x){} return; }
       try{ var own=document.body.getAttribute('data-page')===(st==='sleep'?'sleep':'feeding'); if(own){ var c=document.querySelector(st==='sleep'?'[data-b54-clock=sleep]':'[data-b54-clock=feed]'); if(c) c.scrollIntoView({block:'center',behavior:'smooth'}); } else if(st==='sleep'){ if(typeof navTo==='function') navTo('sleep'); } else if(typeof goViewFeedTimer==='function') goViewFeedTimer(); }catch(x){}
     });
     document.body.appendChild(el); return el;
@@ -16826,11 +16828,11 @@ body.v15-min #v23-mini,body:has(.bottom-nav.v15-min) #v23-mini{bottom:calc(52px 
       var pg=document.body.getAttribute('data-page');
       var f=state.activeFeedTimer&&state.activeFeedTimer.running&&state.activeFeedTimer.start?state.activeFeedTimer:null;
       var sl=state.activeSleepTimer&&state.activeSleepTimer.running&&state.activeSleepTimer.start?state.activeSleepTimer:null;
-      var on=(f&&sl)?(f.start>=sl.start?'feed':'sleep'):f?'feed':sl?'sleep':''; if(on&&window.v66OwnVisible&&window.v66OwnVisible(on)) on='';
+      var so=state.activeSolidsTimer&&state.activeSolidsTimer.running&&state.activeSolidsTimer.start?state.activeSolidsTimer:null; var cand=[['feed',f],['sleep',sl],['solids',so]].filter(function(x){return x[1];}).sort(function(a,b){return b[1].start-a[1].start;}); var on=cand.length?cand[0][0]:''; if(on&&window.v66OwnVisible&&window.v66OwnVisible(on)) on='';
       if(!on){ if(el) el.classList.remove('show'); return; }
-      var e=mk(), t=on==='feed'?f:sl;
+      var e=mk(), t=on==='feed'?f:on==='sleep'?sl:so;
       e.setAttribute('data-k',on);
-      e.querySelector('.m-t').innerHTML=(on==='feed'?'Feeding':'Sleeping')+'<b>'+fmt(Date.now()-t.start)+'</b>';
+      e.querySelector('.m-t').innerHTML=(on==='feed'?'Feeding':on==='sleep'?'Sleeping':'Eating')+'<b>'+fmt(Date.now()-t.start)+'</b>';
       e.classList.add('show');
     }catch(x){}
   }
@@ -17648,17 +17650,18 @@ body.night-mode #ask-ov .ask-attach,body.night-mode #ask-prev button{background:
     return b;
   }
   // --- the button can be dragged anywhere; it snaps to the nearest side and the spot is remembered on this phone
-  var PKEY = 'babyos_ask_fab', SZ = 46, EDGE = 14;
+  var PKEY = 'babyos_ask_fab', SZ = 54, EDGE = 14;
+  function sp(b, k, v){ if (v === '') b.style.removeProperty(k); else b.style.setProperty(k, v, 'important'); }
   function limits(){
     var vw = window.innerWidth, vh = window.innerHeight;
     return { minY: 64, maxY: Math.max(100, vh - 64 - 16 - SZ - 12 - 24), vw: vw, vh: vh };   // keeps clear of the top bar and the bottom nav
   }
   function place(b){
     var pos = null; try{ pos = JSON.parse(localStorage.getItem(PKEY) || 'null'); }catch(e){}
-    if(!pos || (pos.side!=='left' && pos.side!=='right') || !isFinite(pos.y)){ b.style.left = b.style.top = ''; b.style.right = ''; b.style.bottom = ''; return; }   // default spot from the stylesheet
+    if(!pos || (pos.side!=='left' && pos.side!=='right') || !isFinite(pos.y)){ ['left','top','right','bottom'].forEach(function(k){ sp(b, k, ''); }); return; }   // default spot from the stylesheet
     var L = limits(), y = Math.min(L.maxY, Math.max(L.minY, pos.y * L.vh));
-    b.style.bottom = 'auto'; b.style.top = y + 'px';
-    if(pos.side==='left'){ b.style.left = EDGE + 'px'; b.style.right = 'auto'; } else { b.style.right = EDGE + 'px'; b.style.left = 'auto'; }
+    sp(b, 'bottom', 'auto'); sp(b, 'top', y + 'px');
+    if(pos.side==='left'){ sp(b, 'left', EDGE + 'px'); sp(b, 'right', 'auto'); } else { sp(b, 'right', EDGE + 'px'); sp(b, 'left', 'auto'); }
   }
   function drag(b){
     var sx, sy, ox, oy, tx = 0, ty = 0, on = false, moved = false, id = null, raf = 0;
@@ -19488,6 +19491,26 @@ body.night-mode .v87-pl{background:rgba(0,0,0,.10);}
 body.night-mode .n82-b1 svg, body.night-mode .n82-b1 svg *, body.night-mode .v87-pl svg, body.night-mode .v87-pl svg *{stroke:currentColor !important;color:inherit !important;}
 body.night-mode .v87-log, body.night-mode .v87-log b, body.night-mode .v87-log i{color:var(--v-acct,#2A2026) !important;}
 html body.night-mode .page .v87-log .v87-pl svg, html body.night-mode .page .v87-log .v87-pl svg path{stroke:#2A2026 !important;}
+
+/* v94: solids in the same log sheet */
+.v86-sol{--k:#C8E68A}
+.v86-solnew{display:none}
+.v86-solnew:not(:empty){display:flex;flex-direction:column;gap:2px;margin:2px 0 10px;padding:12px 14px;border-radius:16px;background:#FFF1C9;color:#5A4300}
+.v86-solnew b{font-family:var(--font-display);font-weight:800;font-size:16px}
+.v86-solnew span{font-size:13px;font-weight:600}
+body.night-mode .v86-solnew:not(:empty){background:#3D3420;color:#FFE3A0}
+.v86-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.v86-chip{display:inline-flex;align-items:center;gap:6px;border:0;padding:9px 12px;border-radius:999px;background:var(--k);color:#2B2430;font-family:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.v86-chip em{font-style:normal;font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:8px;background:#2B2430;color:#FFE08A}
+.v86-chip i{font-style:normal;opacity:.55;font-size:15px}
+.v86-nofood{font-size:13px;opacity:.6;font-weight:600;padding:4px 2px}
+.v86-res{margin:6px 0 4px}
+.v86-rh{font-size:12.5px;font-weight:700;opacity:.6;margin:4px 2px 6px}
+.v86-rl{display:flex;flex-wrap:wrap;gap:7px}
+.v86-rl button{display:inline-flex;align-items:center;gap:6px;border:0;padding:9px 13px;border-radius:999px;background:var(--v-card,#fff);color:inherit;font-family:inherit;font-weight:600;font-size:14px;cursor:pointer;box-shadow:inset 0 0 0 1px var(--v-line,#E9E1D6)}
+.v86-rl button em{font-style:normal;font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:7px;background:#FFF1C9;color:#7A5A00}
+body.night-mode .v86-rl button em{background:#3D3420;color:#FFE3A0}
+.v86-rl button.add{background:none;box-shadow:inset 0 0 0 1.5px var(--k);font-weight:700}
 </style>
 <script id="p53js">
 /* BabyOS v56: money. One place that knows the currency, formats amounts, reads what people type,
@@ -22641,7 +22664,7 @@ ACT.slOk = function(){
 window.v66OwnVisible = function(which){
   try {
     if (document.querySelector('#ask-ov.open,.sheet-ov.show,#b54-x,#b54-ask')) return true;   /* a chat or sheet is open: keep the bar out of its way */
-    var sel = which === 'sleep' ? '[data-b54-clock="sleep"]' : '[data-b54-clock="feed"],.nfl-stop';
+    var sel = which === 'sleep' ? '[data-b54-clock="sleep"]' : which === 'solids' ? '[data-b54-clock="solids"]' : '[data-b54-clock="feed"],.nfl-stop';
     var els = document.querySelectorAll(sel), H = window.innerHeight || 800;
     for (var i = 0; i < els.length; i++){ var r = els[i].getBoundingClientRect(); if (r.width && r.bottom > 70 && r.top < H - 130) return true; }
   } catch(e){}
@@ -23343,7 +23366,7 @@ window.v82Log = function(){
   (document.getElementById('app') || document.body).appendChild(d);
 };
 
-var LOGAT = { feeding: '.v87-log', sleep: '.v87-log', diaper: '.v87-log', solids: '[data-b54^="meal"], [data-b54^="solid"], .b54-tiles .b54-t, .btn-teal', pump: '.v87-log', weight: '.v87-log', growth: '.v87-log', meds: '.v87-log', reading: '.v87-log', notes: '.v87-log', milestones: '[data-b54="milDone"]' };
+var LOGAT = { feeding: '.v87-log', sleep: '.v87-log', diaper: '.v87-log', solids: '.v87-log', pump: '.v87-log', weight: '.v87-log', growth: '.v87-log', meds: '.v87-log', reading: '.v87-log', notes: '.v87-log', milestones: '[data-b54="milDone"]' };
 function placeHoot(id){
   var pg = document.getElementById('page-' + id); if (!pg) return;
   var hb = pg.querySelector('.b54-hoot'); if (!hb) return;
@@ -23575,6 +23598,50 @@ var K = {
       setTimeout(function(){ try { if (document.body.dataset.page === 'growth') showPage('growth'); } catch(e){} }, 30);
       return 'ok';
     } },
+  solids: { t: 'Log a meal', c: 'sol', page: 'solids', save: 'Save meal',
+    body: function(o){
+      S.foods = (o.foods || []).slice(); S.custom = (o.custom || []).slice(); S.intro = !!o.intro; S.fromTimer = !!o.fromTimer; S.timerMode = !!o.timerMode;
+      S.meal = o.meal || solMealAt(o.st || nowT()); S.amount = ''; S.rx = ''; S.unit = solUnit();
+      return '<div class="v86-solnew" id="v86-sn"></div>' +
+        lab('Foods', '<b id="v86-fc"></b>') + '<div class="v86-chips" id="v86-chips"></div>' +
+        '<label class="v86-f v86-find"><span>Find a food</span><input type="text" id="v86-fs" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="' + (S.intro ? 'Something new: avocado, egg...' : 'Type a food...') + '"></label>' +
+        '<div class="v86-res" id="v86-res"></div>' +
+        (o.fromTimer || o.timerMode ? '' : '<button type="button" class="v86-soltimer" data-v86="stimer"><i>\u25b6</i><span><b>Start a meal timer</b><small>Pick the foods, start now, stop when the meal is done</small></span></button>') +
+        '<div class="v86-row">' + dateF('v86-date', o.date) + '</div><div class="v86-row">' + timeF('v86-st', 'Start', o.st) + timeF('v86-en', 'End', o.en || '') + '</div>' + durLine() +
+        lab('Meal') + seg('meal', [['Breakfast', 'Breakfast'], ['Lunch', 'Lunch'], ['Dinner', 'Dinner'], ['Snack', 'Snack']], S.meal, true) +
+        lab('How much') + seg('amount', [['refused', 'Refused'], ['tasted', 'Tasted'], ['some', 'Some'], ['most', 'Most'], ['all', 'All of it']], '', true) +
+        lab('Amount', '<span class="v86-unit" data-seg="unit"><button type="button" class="' + (S.unit === 'g' ? 'on' : '') + '" data-v86="seg|unit|g">g</button><button type="button" class="' + (S.unit === 'ml' ? 'on' : '') + '" data-v86="seg|unit|ml">ml</button></span>') +
+        '<div class="v86-row"><label class="v86-f"><span id="v86-gl">' + (S.unit === 'ml' ? 'Millilitres' : 'Grams') + '</span><input type="number" id="v86-g" inputmode="numeric" placeholder="Optional"></label></div>' +
+        lab('How did it go') + seg('rx', [['loved', 'Loved it'], ['liked', 'Liked it'], ['neutral', 'Neutral'], ['disliked', 'Disliked'], ['reaction', 'Reaction']], '', true) +
+        '<div class="v86-warn" id="v86-rxw"></div>' +
+        note('Spat out the peas, loved the pear') + babies();
+    },
+    sync: function(){ solSync(); },
+    run: function(){
+      if (!S.foods.length && !S.custom.length) return 'Add at least one food';
+      if (S.timerMode){ solStartTimer(); return 'skip'; }
+      var d = v('v86-date') || today(), st = v('v86-st'), en = v('v86-en');
+      if (!st) return 'Add a start time';
+      if (typeof entryInFuture === 'function' && (entryInFuture(d, st) || (en && mins(en) > mins(st) && entryInFuture(d, en)))){ if (typeof futureEntryAlert === 'function') futureEntryAlert(); return 'skip'; }
+      var fresh = S.foods.filter(solIsNew);
+      var entry = { date: d, time: st, meal: S.meal || '', foods: S.foods.slice(), customFoods: S.custom.slice(), amount: S.amount || '', grams: S.unit === 'ml' ? '' : (parseInt(v('v86-g'), 10) || ''), reaction: S.rx || '', notes: v('v86-note'), babyIdx: multi() ? S.baby : (typeof logBabyIdx === 'function' ? logBabyIdx() : 0) };
+      if (en) entry.endTime = en;
+      if (S.unit === 'ml' && parseInt(v('v86-g'), 10)) entry.ml = parseInt(v('v86-g'), 10);
+      try { localStorage.setItem('babyos_sol_unit', S.unit); } catch(e){}
+      if (S.fromTimer){ state.activeSolidsTimer = { running: false, stoppedAt: Date.now() }; if (typeof saveState === 'function') saveState('activeSolidsTimer'); }
+      if (!Array.isArray(state.solidsLog)) state.solidsLog = [];
+      state.solidsLog.push(entry);
+      try { if (typeof recomputeAllFoodStats === 'function') recomputeAllFoodStats(); else applyMealToFoodStats(entry); } catch(e){ try { applyMealToFoodStats(entry); } catch(x){} }
+      if (typeof saveState === 'function'){ saveState('solidsLog'); saveState('foods'); }
+      setTimeout(function(){
+        try { if (document.body.dataset.page === 'solids' && typeof navTo === 'function') navTo('solids'); } catch(e){}
+        if (fresh.length && typeof celebrate === 'function'){
+          var tried = Object.values(state.foods || {}).filter(function(x){ return x && x.tried; }).length;
+          celebrate({ emoji: '🎉', title: fresh.length === 1 ? 'New food unlocked!' : fresh.length + ' new foods!', sub: fresh.map(solName).join(', ') + ' added to the 100 Foods Challenge · ' + tried + '/100 tried', cta: 'Yum! 🥄' });
+        } else toastMsg('Meal logged');
+      }, 60);
+      return 'ok';
+    } },
   meds: { t: 'Log a dose', c: 'meds', page: 'meds', save: 'Save dose',
     body: function(){
       var sel = $('meds-name'), un = $('meds-dose-unit'), lm = last(state.medsLog);
@@ -23678,6 +23745,61 @@ document.addEventListener('click', function(e){
 document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && S) close(); });
 
 /* ---------- every way into a log now opens the sheet ---------- */
+/* ---------- solids helpers: food search, chips, new-food spotting ---------- */
+function solList(){ try { return (typeof FOODS_ALL !== 'undefined' && FOODS_ALL) || []; } catch(e){ return []; } }
+function solName(id){ var f = solList().filter(function(x){ return x[0] === id; })[0]; return f ? String(f[1]) : '#' + id; }
+function solIsNew(id){ try { var i = foodIndexFromId(id); var r = i >= 0 && state.foods ? state.foods[i] : null; return !(r && r.tried); } catch(e){ return false; } }
+function solUnit(){ try { return localStorage.getItem('babyos_sol_unit') === 'ml' ? 'ml' : 'g'; } catch(e){ return 'g'; } }
+function solMealAt(t){ var m = mins(t); if (m == null) return 'Lunch'; return m < 630 ? 'Breakfast' : m < 900 ? 'Lunch' : m < 1020 ? 'Snack' : 'Dinner'; }
+function solRecent(){ var seen = {}, out = []; (state.solidsLog || []).slice().sort(function(a, b){ return ((b.date || '') + (b.time || '')).localeCompare((a.date || '') + (a.time || '')); }).forEach(function(e){ (e.foods || []).forEach(function(id){ if (!seen[id] && out.length < 8){ seen[id] = 1; out.push(id); } }); }); return out; }
+/* only touch the DOM when something changed, so a tap on a result is never swallowed by a redraw */
+function setH(el, h){ if (el && el._h !== h){ el._h = h; el.innerHTML = h; } }
+function solSync(){
+  if (!S || S.kind !== 'solids') return;
+  var chips = $('v86-chips'), res = $('v86-res'), q = v('v86-fs').toLowerCase(), list = solList();
+  var picked = S.foods.map(function(id){ var nw = solIsNew(id); return '<button type="button" class="v86-chip' + (nw ? ' new' : '') + '" data-v86="sx|' + id + '">' + esc(solName(id)) + (nw ? '<em>New</em>' : '') + '<i>×</i></button>'; })
+    .concat(S.custom.map(function(n, k){ return '<button type="button" class="v86-chip" data-v86="sxc|' + k + '">' + esc(n) + '<i>×</i></button>'; }));
+  setH(chips, picked.join('') || '<span class="v86-nofood">No foods yet. Find one below.</span>');
+  var fc = $('v86-fc'); if (fc) fc.textContent = picked.length ? picked.length + ' picked' : '';
+  var nw = S.foods.filter(solIsNew), sn = $('v86-sn');
+  setH(sn, nw.length ? '<b>🎉 First taste' + (nw.length > 1 ? 's' : '') + '!</b><span>' + esc(nw.map(solName).join(', ')) + (nw.length > 1 ? ' are new. They join' : ' is new. It joins') + ' the 100 Foods Challenge when you save.</span>' : '');
+  var sv = document.querySelector('#v86x .v86-save'); if (sv) sv.textContent = S.timerMode ? 'Start timer' : nw.length ? 'Save first taste' : 'Save meal';
+  if (res){
+    var ids, head;
+    if (q){
+      var starts = [], has = [];
+      list.forEach(function(f){ var n = String(f[1]).toLowerCase(); if (S.foods.indexOf(f[0]) >= 0) return; if (n.indexOf(q) === 0 || n.indexOf(' ' + q) >= 0) starts.push(f[0]); else if (n.indexOf(q) >= 0) has.push(f[0]); });
+      ids = starts.concat(has).slice(0, 8); head = '';
+    } else if (S.intro){
+      ids = list.filter(function(f){ return solIsNew(f[0]) && S.foods.indexOf(f[0]) < 0; }).slice(0, 8).map(function(f){ return f[0]; }); head = 'Ready to try';
+    } else {
+      ids = solRecent().filter(function(id){ return S.foods.indexOf(id) < 0; }); head = ids.length ? 'Recent foods' : 'Ideas to start';
+      if (!ids.length) ids = list.slice(0, 8).map(function(f){ return f[0]; });
+    }
+    var exact = q && list.some(function(f){ return String(f[1]).toLowerCase() === q; });
+    setH(res, (head ? '<div class="v86-rh">' + head + '</div>' : '') + '<div class="v86-rl">' + ids.map(function(id){ return '<button type="button" data-v86="sf|' + id + '">' + esc(solName(id)) + (solIsNew(id) ? '<em>New</em>' : '') + '</button>'; }).join('') +
+      (q && !exact ? '<button type="button" class="add" data-v86="sc">+ Add “' + esc(v('v86-fs')) + '”</button>' : '') + '</div>');
+  }
+  var gl = $('v86-gl'); if (gl) gl.textContent = S.unit === 'ml' ? 'Millilitres' : 'Grams';
+  var tb = document.querySelector('#v86x .v86-soltimer'); if (tb) tb.classList.toggle('off', !(S.foods.length + S.custom.length));
+  var w = $('v86-rxw'); if (w) w.textContent = S.rx === 'reaction' ? 'Write what you saw in the note. Call your paediatrician if there is swelling, trouble breathing or repeated vomiting.' : '';
+}
+function solStartTimer(){
+  if (!(S.foods.length + S.custom.length)){ toastMsg('Pick the foods first'); return; }
+  state.activeSolidsTimer = { running: true, start: Date.now(), foods: S.foods.slice(), custom: S.custom.slice(), meal: S.meal || solMealAt(nowT()), babyIdx: multi() ? S.baby : (typeof logBabyIdx === 'function' ? logBabyIdx() : 0) };
+  if (typeof saveState === 'function') saveState('activeSolidsTimer');
+  close(); toastMsg('Meal timer started'); try { if (window.v95SolTick) window.v95SolTick(); } catch(e){}
+}
+document.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-v86^="s"]') : null; if (!t || !S || S.kind !== 'solids') return;
+  var a = t.getAttribute('data-v86').split('|'), fs = $('v86-fs');
+  if (a[0] === 'sf'){ var id = +a[1]; if (S.foods.indexOf(id) < 0) S.foods.push(id); if (fs){ fs.value = ''; } solSync(); }
+  else if (a[0] === 'sx'){ S.foods = S.foods.filter(function(x){ return x !== +a[1]; }); solSync(); }
+  else if (a[0] === 'sxc'){ S.custom.splice(+a[1], 1); solSync(); }
+  else if (a[0] === 'stimer'){ solStartTimer(); }
+  else if (a[0] === 'sc'){ var n = (fs && fs.value || '').trim(); if (n){ n = n.charAt(0).toUpperCase() + n.slice(1); if (S.custom.indexOf(n) < 0) S.custom.push(n); fs.value = ''; } solSync(); }
+});
+
 var ROUTE = {
   bottleAsk: function(){ var lb = last(state.feedingLog, function(x){ return +x.formulaMl > 0 || +x.storedMl > 0; }); open('feed', { type: lb && +lb.storedMl > 0 ? 'stored' : 'formula' }); },
   sleepPast: function(){ open('sleep'); },
@@ -23688,8 +23810,10 @@ var ROUTE = {
   readLog: function(l){ open('reading', { lang: l }); },
   readGo: function(){ open('reading'); },
   noteNew: function(t){ open('note', { tag: t }); },
-  growth: function(k){ open('growth', { type: k }); }
+  growth: function(k){ open('growth', { type: k }); },
+  solidNew: function(){ open('solids', { intro: true }); }
 };
+window.solidQuickPick = function(id){ open('solids', { foods: [id] }); };
 document.addEventListener('click', function(e){
   var t = e.target && e.target.closest ? e.target.closest('[data-b54]') : null; if (!t) return;
   var a = (t.getAttribute('data-b54') || '').split('|'), f = ROUTE[a[0]]; if (!f) return;
@@ -23698,7 +23822,7 @@ document.addEventListener('click', function(e){
 window.v86Route = ROUTE;
 
 /* old in-page "Log a ..." forms stay in the page (the sheet saves through them) but are hidden */
-var FORMS = ['f-date', 's-date', 'd-date', 'pump-date', 'w-date', 'meds-date', 'rl-date', 'note-input'];
+var FORMS = ['f-date', 's-date', 'd-date', 'pump-date', 'w-date', 'meds-date', 'rl-date', 'note-input', 'solid-search'];
 function hideForms(){
   document.querySelectorAll('.v86-old').forEach(function(c){ if (/review/.test(c.className) || c.querySelector('[class*="review"]')) c.classList.remove('v86-old'); });
   FORMS.forEach(function(id){ var i = $(id); if (!i) return; var c = i.closest('.card'); if (!c || c.classList.contains('v86-old') || /review/.test(c.className) || c.querySelector('[class*="review"]')) return; c.classList.add('v86-old'); });
@@ -23721,12 +23845,13 @@ var BAR = {
   growth: ['growth', 'Log a measurement', 'Length or head'],
   meds: ['meds', 'Log a dose', 'Medicine and amount'],
   reading: ['reading', 'Log reading', 'Indonesian, English or both'],
-  notes: ['note', 'Write a note', 'Type it, or write by hand']
+  notes: ['note', 'Write a note', 'Type it, or write by hand'],
+  solids: ['solids', 'Log a meal', 'Foods, time and how it went']
 };
 /* the old entry points that the bar replaces */
 var OLD = {
   feeding: '[data-b54="bottleAsk"]', sleep: '[data-b54="sleepPast"]', diaper: '[data-b54="diaperPast"]', pump: '[data-b54="pumpLog"]',
-  weight: '[data-b54="weightAdd"]', growth: '.b54-tiles [data-b54^="growth|"]', meds: '[data-b54="medLog"]', reading: '[data-b54^="readLog"]', notes: '[data-b54^="noteNew"]'
+  weight: '[data-b54="weightAdd"]', growth: '.b54-tiles [data-b54^="growth|"]', meds: '[data-b54="medLog"]', reading: '[data-b54^="readLog"]', notes: '[data-b54^="noteNew"]', solids: '.v87-none'
 };
 function tidy(id){
   var pg = document.getElementById('page-' + id), box = pg && pg.querySelector('.b54'); if (!box) return;
@@ -24544,6 +24669,96 @@ function tick(){ q = 0; if (document.body.dataset.page === 'notes') strip(); }
 try { new MutationObserver(function(){ if (!q) q = requestAnimationFrame(tick); }).observe(document.getElementById('main-content') || document.body, { childList: true, subtree: true }); } catch(e){}
 try { new MutationObserver(function(){ if (!q) q = requestAnimationFrame(tick); }).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-page'] }); } catch(e){}
 window.v90Strip = strip;
+})();
+</script>
+<style id="v95css">/* v95: grams or ml, meal timer, movable Hoot */
+.v86-unit{display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:var(--v-card,#fff);margin-left:8px;vertical-align:middle}
+.v86-unit button{border:0;background:none;color:inherit;font-family:inherit;font-weight:700;font-size:12.5px;padding:4px 11px;border-radius:999px;cursor:pointer;opacity:.6}
+.v86-unit button.on{background:var(--k);color:#2B2430;opacity:1}
+.v86-soltimer{display:flex;align-items:center;gap:12px;width:100%;margin:6px 0 12px;padding:10px 12px;border:0;border-radius:18px;background:var(--v-card,#fff);color:inherit;font-family:inherit;text-align:left;cursor:pointer;box-shadow:inset 0 0 0 1.5px var(--k)}
+.v86-soltimer i{flex:0 0 38px;height:38px;border-radius:19px;display:grid;place-items:center;background:var(--k);color:#2B2430;font-style:normal;font-size:14px}
+.v86-soltimer span{display:flex;flex-direction:column}
+.v86-soltimer b{font-weight:700;font-size:15px}
+.v86-soltimer small{font-size:12.5px;opacity:.65}
+.v86-soltimer.off{opacity:.45}
+.v95-live{margin:0 0 12px;padding:14px 16px;border-radius:24px;background:#C8E68A;color:#1F2A10}
+body.night-mode .v95-live{background:#2E3A1C;color:#E3F5C0}
+.v95-lt{display:flex;align-items:center;gap:8px}
+.v95-lt b{font-family:var(--font-display);font-weight:800;font-size:17px;flex:1}
+.v95-dot{width:9px;height:9px;border-radius:5px;background:currentColor;animation:v23p 1.6s ease-in-out infinite}
+.v95-clk{font-family:var(--font-display);font-weight:800;font-size:24px;font-variant-numeric:tabular-nums}
+.v95-lf{font-size:13.5px;font-weight:600;opacity:.8;margin:4px 0 12px}
+.v95-lb{display:flex;gap:8px}
+.v95-lb button{flex:1;min-height:46px;border:0;border-radius:16px;background:rgba(255,255,255,.55);color:inherit;font-family:inherit;font-weight:700;font-size:15px;cursor:pointer}
+.v95-lb .v95-stop{flex:1.6;background:#1F2A10;color:#E3F5C0}
+body.night-mode .v95-lb button{background:rgba(255,255,255,.08)} body.night-mode .v95-lb .v95-stop{background:#E3F5C0;color:#1F2A10}
+#ask-fab.drag{transform:scale(1.08) !important;box-shadow:0 14px 30px rgba(40,25,30,.35) !important}
+
+/* the timer bar sits where Hoot lives by default: lift Hoot above it (a Hoot you moved stays where you put it) */
+body:has(#v23-mini.show) #ask-fab{bottom:calc(156px + env(safe-area-inset-bottom,0px)) !important}
+</style>
+<script id="v95js">/* ===== v95: solids meal timer (shared between phones, shows on every page like the feed and sleep timers) ===== */
+(function(){
+'use strict';
+function $(id){ return document.getElementById(id); }
+function esc(x){ return String(x == null ? '' : x).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+function p2(n){ return String(n).padStart(2, '0'); }
+function ymd(d){ return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+function hm(d){ return p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+function clock(ms){ var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), c = s % 60; return (h ? h + ':' : '') + p2(m) + ':' + p2(c); }
+function T(){ var t = state && state.activeSolidsTimer; return t && t.running && t.start ? t : null; }
+function name(id){ try { var f = (FOODS_ALL || []).filter(function(x){ return x[0] === id; })[0]; return f ? String(f[1]) : ''; } catch(e){ return ''; } }
+function foods(t){ return (t.foods || []).map(name).concat(t.custom || []).filter(Boolean).join(', '); }
+window.v95SolidsStop = function(){
+  var t = T(); if (!t) return;
+  var s = new Date(t.start), e = new Date();
+  state.activeSolidsTimer = { running: false, stoppedAt: Date.now() };
+  if (typeof saveState === 'function') saveState('activeSolidsTimer');
+  try { if (typeof navTo === 'function' && document.body.dataset.page !== 'solids') navTo('solids'); } catch(x){}
+  setTimeout(function(){ if (window.v86Open) v86Open('solids', { foods: t.foods || [], custom: t.custom || [], meal: t.meal, date: ymd(s), st: hm(s), en: hm(e), fromTimer: true }); }, 120);
+};
+window.v95SolidsDiscard = function(){
+  var go = function(){ state.activeSolidsTimer = { running: false, stoppedAt: Date.now() }; if (typeof saveState === 'function') saveState('activeSolidsTimer'); tick(); };
+  if (typeof confirmDialog === 'function') confirmDialog({ title: 'Cancel this meal timer?', body: 'Nothing gets logged.', confirmLabel: 'Cancel timer' }, go); else go();
+};
+/* live card at the top of the Solids page */
+function card(){
+  var pg = $('page-solids'), box = pg && pg.querySelector('.b54'); if (!box) return;
+  var t = T(), el = box.querySelector(':scope > .v95-live');
+  if (!t){ if (el) el.remove(); return; }
+  if (!el){ el = document.createElement('div'); el.className = 'v95-live'; var bar = box.querySelector(':scope > .v87-log'); box.insertBefore(el, bar || box.firstChild);
+    el.innerHTML = '<div class="v95-lt"><span class="v95-dot"></span><b>Meal in progress</b><span class="v95-clk" data-b54-clock="solids"></span></div><div class="v95-lf"></div><div class="v95-lb"><button type="button" onclick="v95SolidsDiscard()">Cancel</button><button type="button" class="v95-stop" onclick="v95SolidsStop()">Stop and save</button></div>'; }
+  el.querySelector('.v95-clk').textContent = clock(Date.now() - t.start);
+  el.querySelector('.v95-lf').textContent = (t.meal ? t.meal + ' · ' : '') + foods(t) + ' · started ' + hm(new Date(t.start));
+}
+/* the two quick tiles under the bar: "Loved it" and "Reaction" only filtered the history (those filters stay in the history),
+   so they become right-now actions like Feeding's Left and Right */
+var IC = { play: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></svg>',
+  again: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/></svg>' };
+function tiles(){
+  var pg = $('page-solids'); if (!pg) return;
+  var a = pg.querySelector('[data-b54="solidRx|loved"]'), b = pg.querySelector('[data-b54="solidRx|reaction"]');
+  if (a){ a.setAttribute('data-b54', 'solidStart'); a.innerHTML = IC.play + '<b>Start meal</b>'; }
+  if (b){ b.setAttribute('data-b54', 'solidAgain'); b.innerHTML = IC.again + '<b>Same again</b>'; }
+}
+function lastMeal(){ var L = (state.solidsLog || []).slice().sort(function(x, y){ return ((y.date || '') + (y.time || '')).localeCompare((x.date || '') + (x.time || '')); }); return L[0] || null; }
+if (window.v86Route){
+  window.v86Route.solidStart = function(){ if (window.v86Open) v86Open('solids', { timerMode: true }); };
+  window.v86Route.solidAgain = function(){ var m = lastMeal(); if (!m){ if (typeof toast === 'function') toast('No meals logged yet'); return; } if (window.v86Open) v86Open('solids', { foods: m.foods || [], custom: m.customFoods || [] }); };
+}
+function tick(){ try { if (document.body.dataset.page === 'solids'){ tiles(); card(); } } catch(e){} }
+window.v95SolTick = tick;
+setInterval(tick, 1000);
+try { new MutationObserver(function(){ if (!tick.q) tick.q = requestAnimationFrame(function(){ tick.q = 0; tick(); }); }).observe(document.getElementById('main-content') || document.body, { childList: true, subtree: true }); } catch(e){}
+})();
+
+/* ===== v95: Hoot fades a little when idle, like AssistiveTouch (the drag itself is the original v36 code, now un-blocked) ===== */
+(function(){
+var fab = null, t = 0;
+function wake(){ if (!fab) return; clearTimeout(t); fab.style.setProperty('opacity', '1', 'important'); t = setTimeout(function(){ if (fab && !fab.classList.contains('drag')) fab.style.setProperty('opacity', '.6', 'important'); }, 3000); }
+function find(){ var f = document.getElementById('ask-fab'); if (f && f !== fab){ fab = f; f.style.setProperty('transition', 'opacity .3s, transform .25s', ''); f.addEventListener('pointerdown', wake); wake(); } }
+setInterval(find, 1500); find();
+document.addEventListener('scroll', wake, { passive: true });
 })();
 </script>
 </body>
