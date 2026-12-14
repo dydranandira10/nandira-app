@@ -23367,6 +23367,7 @@ window.v82Log = function(){
 };
 
 var LOGAT = { feeding: '.v87-log', sleep: '.v87-log', diaper: '.v87-log', solids: '.v87-log', pump: '.v87-log', weight: '.v87-log', growth: '.v87-log', meds: '.v87-log', reading: '.v87-log', notes: '.v87-log', milestones: '[data-b54="milDone"]' };
+window.v82PlaceHoot = function(id){ try { placeHoot(id); } catch(e){} };
 function placeHoot(id){
   var pg = document.getElementById('page-' + id); if (!pg) return;
   var hb = pg.querySelector('.b54-hoot'); if (!hb) return;
@@ -24728,8 +24729,9 @@ function card(){
   if (!t){ if (el) el.remove(); return; }
   if (!el){ el = document.createElement('div'); el.className = 'v95-live'; var bar = box.querySelector(':scope > .v87-log'); box.insertBefore(el, bar || box.firstChild);
     el.innerHTML = '<div class="v95-lt"><span class="v95-dot"></span><b>Meal in progress</b><span class="v95-clk" data-b54-clock="solids"></span></div><div class="v95-lf"></div><div class="v95-lb"><button type="button" onclick="v95SolidsDiscard()">Cancel</button><button type="button" class="v95-stop" onclick="v95SolidsStop()">Stop and save</button></div>'; }
-  el.querySelector('.v95-clk').textContent = clock(Date.now() - t.start);
-  el.querySelector('.v95-lf').textContent = (t.meal ? t.meal + ' · ' : '') + foods(t) + ' · started ' + hm(new Date(t.start));
+  var c1 = el.querySelector('.v95-clk'), c2 = el.querySelector('.v95-lf'), t1 = clock(Date.now() - t.start), t2 = (t.meal ? t.meal + ' \u00b7 ' : '') + foods(t) + ' \u00b7 started ' + hm(new Date(t.start));
+  if (c1.textContent !== t1) c1.textContent = t1;   // only touch the page when something changed
+  if (c2.textContent !== t2) c2.textContent = t2;
 }
 /* the two quick tiles under the bar: "Loved it" and "Reaction" only filtered the history (those filters stay in the history),
    so they become right-now actions like Feeding's Left and Right */
@@ -24759,6 +24761,28 @@ function wake(){ if (!fab) return; clearTimeout(t); fab.style.setProperty('opaci
 function find(){ var f = document.getElementById('ask-fab'); if (f && f !== fab){ fab = f; f.style.setProperty('transition', 'opacity .3s, transform .25s', ''); f.addEventListener('pointerdown', wake); wake(); } }
 setInterval(find, 1500); find();
 document.addEventListener('scroll', wake, { passive: true });
+})();
+
+/* ===== v96: settle each page in the same frame it is drawn.
+   The page first draws its basic layout, then small fix-ups move things into place (the Log bar, the hidden old forms,
+   the Ask Hoot pill, the Solids tiles). Those fix-ups used to wait for the next frame, so for a moment you could see
+   the old layout (Ask Hoot under Recent tastes, the old tiles). Running them straight away means you never see it. ===== */
+(function(){
+var busy = false, n = 0, frame = 0;
+function settle(){
+  if (busy) return;
+  var f = Math.floor(performance.now() / 16); if (f !== frame){ frame = f; n = 0; } if (++n > 12) return;   // safety: never loop within one frame
+  busy = true;
+  try {
+    var id = document.body.dataset.page;
+    if (window.v87Tidy) window.v87Tidy();
+    if (window.v86HideForms) window.v86HideForms();
+    if (window.v82PlaceHoot && id) window.v82PlaceHoot(id);
+    if (window.v95SolTick) window.v95SolTick();
+  } catch(e){}
+  busy = false;
+}
+try { new MutationObserver(settle).observe(document.getElementById('main-content') || document.body, { childList: true, subtree: true }); } catch(e){}
 })();
 </script>
 </body>
