@@ -3394,6 +3394,23 @@ async function fbPatch(path, data) {
 
 // Long-poll for real-time updates (Firebase SSE)
 let _pollTimer = null;
+// v98: running timers (feed, sleep, solids) only ever travel through their own keyed save.
+// A whole-state save from the other phone used to carry its old "stopped" timer up and
+// overwrite a timer that had just been started, so the start never reached that phone.
+const TIMER_KEYS = ['activeFeedTimer', 'activeSleepTimer', 'activeSolidsTimer'];
+function _tSig(t){ return t ? ((t.running ? 1 : 0) + '|' + (t.start || 0) + '|' + (t.stoppedAt || 0)) : ''; }
+function _noTimers(st){ const o = Object.assign({}, st); TIMER_KEYS.forEach(k => { delete o[k]; }); return o; }
+// After a merge, state holds the newer timer of the two sides. If that is this phone's
+// copy and the cloud has something else, put it back up so the other phone sees it.
+function _healTimers(remote){
+  if (!state.familyId) return;
+  TIMER_KEYS.forEach(k => {
+    const l = state[k];
+    if (!l) return;
+    if (_tSig(l) === _tSig(remote ? remote[k] : null)) return;
+    pushToCloud(k, l);
+  });
+}
 let _lastSyncHash = '';
 function startSync() {
   if (_pollTimer) clearInterval(_pollTimer);
@@ -3416,8 +3433,8 @@ async function syncFromCloud() {
     }
     // Use remote state length as change indicator
     const remoteStr = JSON.stringify(remote);
-    const hash = remoteStr.length + '_' + (remote.momName||'') + (remote.edd||'');
-    if (hash === _lastSyncHash) { setSyncStatus('synced'); return; }
+    const hash = remoteStr;   // v98: the full content, not just its length (a timer start and stop can leave the length unchanged)
+    if (hash === _lastSyncHash && TIMER_KEYS.every(k => _tSig(state[k]) === _tSig(remote[k]))) { setSyncStatus('synced'); return; }
     _lastSyncHash = hash;
     // Merge remote into local (union-merges log arrays so nothing is lost).
     const beforeCount = _countEntries(state);
@@ -3436,9 +3453,10 @@ async function syncFromCloud() {
     const removedDupes = (typeof dedupeAllLogs === 'function') ? dedupeAllLogs() : 0;
     saveLocal();
     try { v72Heal(remote); } catch(e) {}
+    try { _healTimers(remote); } catch(e) {}
     if (removedDupes > 0 && state.familyId) {
       // Push the cleaned full state up so the cloud stops serving duplicates.
-      fbPatch('/families/' + state.familyId + '/state', state).then(()=>{ _lastSyncHash=''; });
+      fbPatch('/families/' + state.familyId + '/state', _noTimers(state)).then(()=>{ _lastSyncHash=''; });
     }
     updateSubtitles();
     // A sync can bring in a DOB change from a partner's phone, or the day can have
@@ -4045,7 +4063,7 @@ function saveState(changedKey) {
     if (changedKey) {
       pushToCloud(changedKey, state[changedKey]).then(ok => setSyncStatus(ok?'synced':'error'));
     } else {
-      fbPatch('/families/' + fid + '/state', state).then(ok => setSyncStatus(ok?'synced':'error'));
+      fbPatch('/families/' + fid + '/state', _noTimers(state)).then(ok => setSyncStatus(ok?'synced':'error'));
     }
   }
 }
