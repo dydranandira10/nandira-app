@@ -24890,6 +24890,193 @@ try { new MutationObserver(settle).observe(document.getElementById('main-content
 /* v97: the running-timer bar sits above the page and nav, but under every pop-up (log sheets, dialogs, Hoot, notes, celebrations) */
 #v23-mini{z-index:150 !important}
 </style>
+<style id="v100">
+/* v100: micro animations. Everything here is decoration: remove this block and the script below and the app works exactly the same. */
+.n82-feed:has(> .mx-liq){position:relative;isolation:isolate;overflow:hidden}
+.mx-liq{position:absolute;inset:0;z-index:-1;pointer-events:none;transform:translateY(112%)}
+.mx-liq svg{position:absolute;left:0;top:-13px;width:200%;height:14px;fill:#FFC4B3}
+.mx-liq i{position:absolute;inset:0 0 -20px;background:#FFC4B3}
+body.night-mode .mx-liq svg{fill:#7A3A2C}body.night-mode .mx-liq i{background:#7A3A2C !important}
+html .n82-feed:not(.n82-live) .n82-ring .d-rp,html .n82-feed:not(.n82-live) .n82-ring .d-rk{stroke:color-mix(in srgb,#B0102C var(--mx-warm,0%),currentColor) !important}
+html body.night-mode .n82-feed:not(.n82-live) .n82-ring .d-rp,html body.night-mode .n82-feed:not(.n82-live) .n82-ring .d-rk{stroke:color-mix(in srgb,#FFB347 var(--mx-warm,0%),currentColor) !important}
+html[data-mx-sleep] .n82-sl{background:radial-gradient(circle at 62% 20%,#FFE9A8 0 1.8px,transparent 2.4px),radial-gradient(circle at 84% 32%,#FFE9A8 0 1.8px,transparent 2.4px),radial-gradient(circle at 74% 78%,#FFE9A8 0 1.8px,transparent 2.4px),radial-gradient(circle at 92% 70%,#FFE9A8 0 1.8px,transparent 2.4px),#241B52 !important;color:#fff !important}
+html[data-mx-sleep] .n82-sl *{color:#fff !important}
+#ask-fab svg{overflow:visible;transform-origin:50% 85%}
+.mx-pup{display:none}
+.mx-z{position:absolute;right:2px;top:-6px;color:var(--ink,#2B2350);font:800 14px var(--font);pointer-events:none;opacity:0}
+.mx-z+.mx-z{right:-5px;top:-14px;font-size:18px}
+@media (prefers-reduced-motion:no-preference){
+  #v23-mini.show{animation:mxbar .32s cubic-bezier(.2,.8,.25,1)}
+  .n82-live .n82-dot{position:relative;overflow:visible !important}
+  .n82-live .n82-dot::before,.n82-live .n82-dot::after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid currentColor;opacity:0;animation:mxrip 2.6s ease-out infinite}
+  .n82-live .n82-dot::after{animation-delay:1.3s}
+  #ask-ov:has(.ask-dots) #ask-head .ask-owl svg{transform-origin:50% 85%;animation:mxtilt 2.2s ease-in-out infinite}
+  body.night-mode #v23-mini.show{animation-duration:.43s}
+}
+@keyframes mxbar{from{opacity:0;transform:translate(-50%,24px) scale(.9)}to{opacity:1;transform:translateX(-50%)}}
+@keyframes mxrip{0%{opacity:.7;transform:scale(1)}100%{opacity:0;transform:scale(3.2)}}
+@keyframes mxtilt{0%,100%{transform:rotate(0)}25%,50%{transform:rotate(-11deg)}75%{transform:rotate(9deg)}}
+</style>
+<script id="v100js">
+/* ===== v100: micro animations.
+   RULES for this block, so logging can never be affected:
+   - it only READS state and the screen. It never writes to state, storage or the cloud, and never replaces an app function.
+   - it never stops, delays or re-sends a tap. Moving shapes ignore touches and remove themselves.
+   - every entry point is wrapped, so an error here cannot reach the app. With Reduce Motion on it does nothing. ===== */
+(function(){
+'use strict';
+var D = document, H = D.documentElement;
+function safe(f){ return function(){ try { return f.apply(this, arguments); } catch(e){ try { console.warn('mx', e); } catch(_){} } }; }
+var mq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+function off(){ return mq.matches || !H.animate; }
+function night(){ return D.body.classList.contains('night-mode'); }
+function rate(){ return night() ? 1.35 : 1; }
+function q(s, r){ return (r || D).querySelector(s); }
+function page(){ return D.body.dataset.page; }
+function anim(el, kf, ms, o){ o = o || {}; var k = rate(); return el.animate(kf, { duration: ms * k, delay: (o.delay || 0) * k, easing: o.easing || 'cubic-bezier(.2,.8,.25,1)', fill: o.fill || 'none', iterations: o.iterations || 1 }); }
+/* play on something the app may redraw midway: find it again and carry on from the same moment */
+function play(find, kf, ms, o){
+  if (off()) return; var t0 = performance.now(), total = (ms + ((o && o.delay) || 0)) * rate(), el = null;
+  (function f(){ try { var e = find(), t = performance.now() - t0; if (t > total) return; if (e && e !== el){ el = e; var a = anim(e, kf, ms, o); a.currentTime = t; } requestAnimationFrame(f); } catch(x){} })();
+}
+/* a coloured shape that travels from one place to another */
+function fly(a, b, color, ms, r){
+  if (off() || !a || !b || !a.width || !b.width) return;
+  var g = D.createElement('div'); g.setAttribute('aria-hidden', 'true');
+  g.style.cssText = 'position:fixed;left:0;top:0;z-index:3000;pointer-events:none;transform-origin:0 0;width:' + a.width + 'px;height:' + a.height + 'px;background:' + color + ';border-radius:' + (r || 26) + 'px';
+  H.appendChild(g); var gone = function(){ if (g.parentNode) g.remove(); };
+  anim(g, [{ transform: 'translate(' + a.left + 'px,' + a.top + 'px)', opacity: 1 }, { opacity: 1, offset: .8 }, { transform: 'translate(' + b.left + 'px,' + b.top + 'px) scale(' + b.width / a.width + ',' + b.height / a.height + ')', opacity: 0 }], ms, { easing: 'cubic-bezier(.45,.05,.2,1)' }).onfinish = gone;
+  setTimeout(gone, ms * 1.35 + 400);
+}
+function onScreen(r){ return r && r.height > 0 && r.bottom > 60 && r.top < innerHeight - 60; }
+
+/* ---------- which logs exist (read only) ---------- */
+var LOGS = { feedingLog: 'feed', diaperLog: 'diaper', sleepLog: 'sleep', solidsLog: 'solids' }, seen = {};
+function key(e){ return e ? [e.date, e.time, e.start, e.end, e.type, e.meal, e.feedType, e.leftMin, e.rightMin, e.formulaMl, e.storedMl, (e.foods || []).join('.')].join('|') : ''; }
+function look(){   // returns what was added since last time, or null
+  if (typeof state === 'undefined' || !state) return null; var out = null;
+  Object.keys(LOGS).forEach(function(k){
+    var a = Array.isArray(state[k]) ? state[k] : [], s = seen[k];
+    if (s && s.n === a.length) return;
+    var set = Object.create(null); a.forEach(function(e){ set[key(e)] = 1; });
+    if (s && a.length > s.n && a.length - s.n <= 2){ var add = a.filter(function(e){ return !s.set[key(e)]; }); if (add.length === 1) out = { kind: LOGS[k], e: add[0] }; }
+    seen[k] = { n: a.length, set: set };
+  });
+  return out;
+}
+
+/* ---------- rows on screen: remember where they were, so the gap can open and close smoothly ---------- */
+var ROWS = '#page-now .d-tl .d-tr, .loghist-row, .feed-hist-row', rows = [], rowsPage = '';
+function readRows(){ return [].slice.call(D.querySelectorAll(ROWS), 0, 40).filter(function(r){ return r.offsetParent !== null; }).map(function(r){ var b = r.getBoundingClientRect(), p = r.parentNode.getBoundingClientRect(); return { el: r, t: r.textContent.trim(), y: b.top - p.top, h: b.height }; }); }
+function remember(){ rows = readRows(); rowsPage = page(); }
+function newRow(old){
+  var c = Object.create(null); old.forEach(function(r){ c[r.t] = (c[r.t] || 0) + 1; });
+  var now = readRows(); for (var i = 0; i < now.length; i++){ if (c[now[i].t]) c[now[i].t]--; else return now[i]; } return null;
+}
+function settleRows(old){   // rows that moved slide from their old spot
+  readRows().forEach(function(r){ var o = old.filter(function(x){ return x.t === r.t; }); if (o.length !== 1) return; var d = o[0].y - r.y; if (Math.abs(d) > 4 && Math.abs(d) < 400) anim(r.el, [{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], 300); });
+}
+function glow(find){ play(find, [{ backgroundColor: 'transparent', boxShadow: '0 0 0 6px transparent', borderRadius: '14px' }, { backgroundColor: night() ? 'rgba(255,209,102,.22)' : '#FFE59A', boxShadow: '0 0 0 6px ' + (night() ? 'rgba(255,209,102,.22)' : '#FFE59A'), borderRadius: '14px', offset: .2 }, { backgroundColor: 'transparent', boxShadow: '0 0 0 6px transparent', borderRadius: '14px' }], 1500, { easing: 'ease-out' }); }
+
+/* ---------- the feeding card fills like a bottle ---------- */
+function fill(ml){
+  if (off() || !ml) return; var top = 100 - Math.min(100, ml / 240 * 100), el = D.createElement('div'); el.className = 'mx-liq'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = '<svg viewBox="0 0 800 14" preserveAspectRatio="none"><path d="M0 14V7Q50-3 100 7T200 7T300 7T400 7T500 7T600 7T700 7T800 7V14Z"/></svg><i></i>';
+  var T = 3300 * rate(), t0 = performance.now(), a = null;
+  (function f(){ try {
+    if (performance.now() - t0 > T){ el.remove(); return; }
+    var c = q('#page-now .n82-feed:not(.n82-live)');
+    if (c && el.parentNode !== c){ c.insertBefore(el, c.firstChild);
+      if (!a){ a = anim(el, [{ transform: 'translateY(112%)', opacity: 1, easing: 'cubic-bezier(.3,.7,.3,1)' }, { transform: 'translateY(' + (top - 4) + '%)', opacity: 1, offset: .27, easing: 'ease-in-out' }, { transform: 'translateY(' + (top + 2) + '%)', opacity: 1, offset: .38, easing: 'ease-in-out' }, { transform: 'translateY(' + top + '%)', opacity: 1, offset: .48 }, { transform: 'translateY(' + top + '%)', opacity: 1, offset: .82 }, { transform: 'translateY(' + top + '%)', opacity: 0 }], 3300, { easing: 'linear', fill: 'forwards' }); anim(el.firstChild, [{ transform: 'none' }, { transform: 'translateX(-50%)' }], 1700, { easing: 'linear', iterations: 2 }); } }
+    requestAnimationFrame(f);
+  } catch(x){ el.remove(); } })();
+}
+
+/* ---------- after a log lands ---------- */
+var CARD = { feed: '#page-now .n82-feed', sleep: '#page-now .n82-sl', diaper: '#page-now .n82-di' }, DAY = { feed: '#FF9B85', sleep: '#C5B8FF', diaper: '#A9DAFF', solids: '#C8E68A' }, DIM = { feed: '#7A3A2C', sleep: '#3A3078', diaper: '#23496B', solids: '#46572A' };
+function tint(k){ return (night() ? DIM : DAY)[k]; }
+var from = null, act = 0, hopNext = false;   // from: where a save was tapped
+function landed(add){
+  var src = from && performance.now() - from.t < 4000 ? from : null; from = null;
+  var remote = !src && performance.now() - act > 2500 && !D.hidden, old = rowsPage === page() ? rows : null, t0 = performance.now(), nrow = null;
+  if (add.kind === 'solids' && src) hopNext = performance.now();
+  if (off()) return;
+  (function wait(){ try {   // the app redraws within a few frames; look for the new row until then
+    var a = old || src && src.rows, here = !src || page() === src.page, r = a && here ? newRow(a) : null;
+    if (!r && performance.now() - t0 < 700){ requestAnimationFrame(wait); return; }
+    if (r){ nrow = r.t; settleRows(a); }
+    var row = function(){ var x = readRows().filter(function(z){ return z.t === nrow; })[0]; return x ? x.el : null; };
+    var card = CARD[add.kind] && page() === 'now' ? q(CARD[add.kind]) : null, to = r ? r.el.getBoundingClientRect() : null; if (!onScreen(to)) to = card ? card.getBoundingClientRect() : null;
+    if (src && src.rect && onScreen(to)) fly(src.rect, to, tint(add.kind), 380, 28);
+    if (nrow){ if (remote) play(row, [{ transform: 'translateX(105%)' }, { transform: 'none' }], 420); setTimeout(function(){ glow(row); }, src ? 300 * rate() : 60); }
+    if (page() === 'now'){
+      if (add.kind === 'diaper') play(function(){ return q('#page-now .n82-di svg'); }, [{ transform: 'translateY(-34px)', opacity: 0, easing: 'ease-in' }, { transform: 'none', opacity: 1, offset: .5, easing: 'ease-out' }, { transform: 'translateY(-7px)', offset: .72, easing: 'ease-in' }, { transform: 'none' }], 460, { delay: src ? 260 : 0, fill: 'backwards' });
+      if (add.kind === 'feed') fill((+add.e.formulaMl || 0) + (+add.e.storedMl || 0));
+    }
+    remember();
+  } catch(x){} })();
+}
+var chk = safe(function(){ var add = look(); if (add) landed(add); });
+
+/* ---------- taps: only noted, never changed ---------- */
+function rect(el){ return el ? el.getBoundingClientRect() : null; }
+D.addEventListener('click', safe(function(ev){
+  var t = ev.target; if (!t || !t.closest) return; act = performance.now();
+  if (rowsPage !== page() || !rows.length) remember();
+  var s, now = act, base = { t: now, page: page(), rows: rowsPage === page() ? rows : null };
+  if ((s = t.closest('.v86-save'))){ base.rect = rect(q('#v86x .v86-sheet')); from = base; }
+  else if ((s = t.closest('.feed-review-save'))){ base.rect = rect(s.closest('.feed-review-card')) || rect(s); from = base; }
+  else if ((s = t.closest('#b54-x button'))){ base.rect = rect(q('#b54-x > *')); if (base.rect && base.rect.height > innerHeight * .95) base.rect = rect(s.parentNode); from = base; }
+  else if (t.closest('.n82-tm')){ var a = rect(t.closest('.n82-tm')); until(function(){ return q('#page-now .n82-live'); }, function(e){ fly(a, rect(e), tint('feed'), 340, 24); play(function(){ return q('#n82-lt'); }, [{ transform: 'scale(.9)', opacity: .2 }, { transform: 'none', opacity: 1 }], 300, { delay: 120, fill: 'backwards' }); }); }
+  else if ((s = t.closest('.n82-stop')) || (s = t.closest('#v23-mini[data-k="feed"] .m-s'))){ var b = rect(s.closest('.n82-live') || s.closest('#v23-mini')); until(function(){ return q('.feed-review-card'); }, function(e){ var r = rect(e); if (onScreen(r)) fly(b, r, tint('feed'), 380, 26); }); }
+  setTimeout(chk, 0); setTimeout(chk, 180); setTimeout(chk, 500);
+}), true);
+D.addEventListener('pointerdown', safe(function(){ act = performance.now(); remember(); }), { capture: true, passive: true });
+function until(find, go){ var t0 = performance.now(); (function f(){ try { var e = find(); if (e) return go(e); if (performance.now() - t0 < 1500) requestAnimationFrame(f); } catch(x){} })(); }
+
+/* the moment the pop-up closes, check straight away so the shape takes over without a gap */
+try { new MutationObserver(function(ms){ for (var i = 0; i < ms.length; i++) for (var j = 0; j < ms[i].removedNodes.length; j++) if (ms[i].removedNodes[j].id === 'v86x') return chk(); }).observe(D.body, { childList: true }); } catch(e){}
+/* a deleted or undone row: the rows below close the gap */
+var mc = D.getElementById('main-content'), mq2 = 0;
+var changed = safe(function(){ mq2 = 0; if (off()) return; if (rowsPage === page() && rows.length && performance.now() - act < 6000){ var now = readRows(); if (now.length && now.length === rows.length - 1 && !newRow(rows)){ settleRows(rows); rows = now; } } });
+if (mc) try { new MutationObserver(function(){ if (!mq2) mq2 = requestAnimationFrame(changed); }).observe(mc, { childList: true, subtree: true }); } catch(e){}
+
+/* ---------- next feed ring, sleep, sync, Hoot ---------- */
+var wasDue = null, asleep = null, W = '';
+var tick = safe(function(){
+  if (D.hidden) return; chk(); if (performance.now() - act > 1500 && page() === 'now') remember();
+  // ring: warms over the last 15 minutes, one pulse when the feed becomes due
+  var c = q('#page-now .n82-feed:not(.n82-live)');
+  if (c){ var m = /^(?:(\d+):)?(\d+)$/.exec(((q('.n82-rt b', c) || {}).textContent || '').trim()), lab = (q('.n82-rt span', c) || {}).textContent || '', due = c.getAttribute('data-d') === 'due' && !/ in\s*$/.test(lab);
+    var left = m && / in\s*$/.test(lab) ? (+m[1] || 0) * 60 + +m[2] : null, w = due ? 100 : left != null && left < 15 ? Math.round((15 - left) / 15 * 100) : 0;
+    if (w + '%' !== W){ W = w + '%'; H.style.setProperty('--mx-warm', W); }
+    if (due && wasDue === false) play(function(){ return q('#page-now .n82-ring'); }, [{ transform: 'none' }, { transform: 'scale(1.09)' }, { transform: 'none' }], 700, { easing: 'ease-in-out' });
+    wasDue = due; }
+  var s = !!(typeof state !== 'undefined' && state.activeSleepTimer && state.activeSleepTimer.running);
+  if (s !== asleep){ var first = asleep === null; asleep = s; if (s) H.setAttribute('data-mx-sleep', ''); else H.removeAttribute('data-mx-sleep');
+    if (!first){ play(function(){ return q('#page-now .n82-sl'); }, [{ opacity: .35 }, { opacity: 1 }], 450, { easing: 'ease-in-out' }); if (s) play(function(){ return q('#page-now .n82-sl svg'); }, [{ transform: 'translateY(20px) rotate(-30deg)', opacity: .3 }, { transform: 'none', opacity: 1 }], 520); }
+    mood(first); }
+});
+/* sync dot: turns into a tick after your own change is saved; the quiet background check stays quiet */
+var pill = D.getElementById('sync-pill'), busyAt = 0;
+if (pill) try { new MutationObserver(safe(function(){ var c = pill.className; if (/syncing/.test(c)) busyAt = performance.now(); else if (/synced/.test(c) && busyAt){ busyAt = 0; var d = D.getElementById('sync-dot'); if (d && !off() && performance.now() - act < 6000) anim(d, [{ transform: 'scale(.4)' }, { transform: 'scale(1.9)', offset: .5 }, { transform: 'none' }], 420); } })).observe(pill, { attributes: true, attributeFilter: ['class'] }); } catch(e){}
+
+var SHUT = ['M12.4 25.5 Q16.3 29.5 20.2 25.5', 'M27.8 25.5 Q31.7 29.5 35.6 25.5'], loops = [];
+function hoot(){ var b = D.getElementById('ask-fab'), s = b && q('svg', b); if (!s) return null; if (!s.__mx){ var l = s.querySelectorAll('path[stroke-width="2.6"]'); if (l.length !== 2) return null;
+    s.__mx = { b: b, s: s, l: l, h: [l[0].getAttribute('d'), l[1].getAttribute('d')] };
+    var g = D.createElementNS('http://www.w3.org/2000/svg', 'g'); g.setAttribute('class', 'mx-pup'); g.innerHTML = '<circle cx="16.3" cy="25.5" r="4.2" fill="#2B2350"/><circle cx="31.7" cy="25.5" r="4.2" fill="#2B2350"/><circle cx="17.8" cy="24" r="1.4" fill="#fff"/><circle cx="33.2" cy="24" r="1.4" fill="#fff"/>'; s.appendChild(g); s.__mx.p = g; } return s.__mx; }
+function eyes(h, m){ h.p.style.display = m === 'open' ? 'block' : 'none'; h.l.forEach(function(p, i){ p.style.display = m === 'open' ? 'none' : ''; p.setAttribute('d', (m === 'shut' ? SHUT : h.h)[i]); }); }
+function mood(first){ var h = hoot(); if (!h) return; loops.forEach(function(a){ a.cancel(); }); loops = []; h.b.querySelectorAll('.mx-z').forEach(function(z){ z.remove(); }); eyes(h, asleep ? 'shut' : 'happy'); if (off()) return;
+  if (asleep){ loops.push(anim(h.s, [{ transform: 'none' }, { transform: 'scale(1.03,.95)' }, { transform: 'none' }], 3200, { iterations: Infinity, easing: 'ease-in-out' })); [0, 1].forEach(function(i){ var z = D.createElement('span'); z.className = 'mx-z'; z.textContent = 'z'; z.setAttribute('aria-hidden', 'true'); h.b.appendChild(z); loops.push(anim(z, [{ opacity: 0, transform: 'translate(-6px,8px) scale(.6)' }, { opacity: .9, offset: .4 }, { opacity: 0, transform: 'translate(8px,-18px) scale(1.1)' }], 3200, { iterations: Infinity, delay: i * 1100, easing: 'ease-out' })); }); }
+  else if (!first){ eyes(h, 'open'); anim(h.s, [{ transform: 'none' }, { transform: 'scale(.9,1.14)' }, { transform: 'none' }], 600, { easing: 'ease-in-out' }); setTimeout(safe(function(){ if (!asleep) eyes(h, 'happy'); }), 1600); } }
+var blink = safe(function(){ if (D.hidden || off() || asleep) return; var h = hoot(); if (!h || getComputedStyle(h.b).display === 'none') return; var st = [['open', 0], ['shut', 1300], ['open', 1430], ['happy', 1950]]; st.forEach(function(x){ setTimeout(safe(function(){ if (!asleep) eyes(h, x[0]); }), x[1]); }); });
+var hop = safe(function(){ var h = hoot(); if (!h || off() || asleep) return; eyes(h, 'happy'); anim(h.s, [{ transform: 'none' }, { transform: 'scale(1.12,.84)', offset: .18 }, { transform: 'translateY(-20px) scale(.94,1.08)', offset: .48 }, { transform: 'scale(1.1,.88)', offset: .8 }, { transform: 'none' }], 560, { easing: 'ease-in-out' }); });
+/* a first taste: once the app's own celebration is closed, Hoot hops */
+var party = false;
+setInterval(safe(function(){ var o = D.getElementById('celebrate-overlay'), on = !!(o && o.classList.contains('show')); if (party && !on && hopNext && performance.now() - hopNext < 60000){ hopNext = false; setTimeout(hop, 250); } party = on; }), 300);
+setInterval(blink, 9000); setInterval(tick, 1000); look(); setTimeout(tick, 600);
+})();
+</script>
 <template id="solids3d-tpl">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&display=swap" rel="stylesheet">
