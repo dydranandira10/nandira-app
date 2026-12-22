@@ -13792,6 +13792,81 @@ function mpasiGuidance() {  const d = daysOld();
 }
 
 
+
+// v99: Meal planner (3D bowl, kitchen and menu plan). It runs in a full-screen frame built
+// from the <template id="solids3d-tpl"> near the end of this file, and talks to the app only
+// through this bridge. It saves two keys of its own, kitchen3d and mealPlan3d, through the
+// normal saveState path, so they sync to both phones; it never reads or writes any log.
+window.babyosBridge = {
+  get: function(k){ return (k==='kitchen3d'||k==='mealPlan3d') ? state[k] : undefined; },
+  set: function(k, v){ if (k!=='kitchen3d' && k!=='mealPlan3d') return; state[k] = v; saveState(k); },
+  foods: function(){ return FOODS_RECOMMENDED; },
+  night: function(){ return document.body.classList.contains('night-mode'); },
+  foodStatus: function(){ return mpFoodStatus(); },
+  firstSolids: function(){ return mpFirstSolids(); },
+  today: function(){ return today(); },
+  isLogged: function(e){ return mpLogged(e); },
+  close: function(){ closeMealPlanner(); }
+};
+var MP_MEAL = { sarapan: 'Breakfast', siang: 'Lunch', malam: 'Dinner', camilan: 'Snack' };
+var MP_STAGE = ['6 to 8 months', '9 to 11 months', '12 to 23 months'], MP_PORTION = [125, 125, 200];
+function mpFoodStatus(){
+  var out = {};
+  try {
+    var all = (typeof FOODS_ALL !== 'undefined') ? FOODS_ALL : [];
+    all.forEach(function(f, i){ var r = state.foods && state.foods[i]; if (r && r.tried) (out[f[0]] = out[f[0]] || {}).tried = true; });
+    (state.solidsLog || []).forEach(function(e){ (e && e.foods || []).forEach(function(id){ var o = out[id] = out[id] || {}; o.tried = true; if (e.reaction) o[e.reaction] = (o[e.reaction] || 0) + 1; }); });
+  } catch(e){}
+  return out;
+}
+function mpFirstSolids(){ var d = (state.solidsLog || []).map(function(e){ return e && e.date; }).filter(Boolean).sort()[0]; return d || null; }
+function mpStart(){ var p = state.mealPlan3d; return (p && p.start) || mpFirstSolids() || today(); }
+function mpDateOf(n){ var d = new Date(mpStart() + 'T12:00:00'); d.setDate(d.getDate() + n - 1); var z = new Date(d - d.getTimezoneOffset() * 6e4); return z.toISOString().slice(0, 10); }
+function mpDayToday(){ return Math.round((new Date(today() + 'T12:00:00') - new Date(mpStart() + 'T12:00:00')) / 864e5) + 1; }
+function mpLogged(e){
+  if (!e || !Array.isArray(e.ids)) return false;
+  var date = mpDateOf(e.day), meal = MP_MEAL[e.slot], want = e.ids.slice().sort().join(',');
+  return (state.solidsLog || []).some(function(x){ return x && x.date === date && x.meal === meal && (x.foods || []).slice().sort().join(',') === want; });
+}
+function mpName(ids){
+  var n = ids.map(function(id){ var f = FOODS_RECOMMENDED.find(function(x){ return x[0] === id; }); return f ? String(f[1]).replace(/\s*\(.*?\)/, '') : ''; }).filter(Boolean);
+  return n.length ? n.map(function(x, i){ return i ? x.toLowerCase() : x; }).join(' + ') : 'Planned meal';
+}
+window.mpToday = function(){
+  var p = state.mealPlan3d; if (!p || !p.entries) return null;
+  var day = mpDayToday(), order = ['sarapan', 'siang', 'malam', 'camilan'];
+  var items = Object.keys(p.entries).map(function(id){ return [id, p.entries[id]]; })
+    .filter(function(x){ return x[1] && x[1].day === day && Array.isArray(x[1].ids); })
+    .sort(function(a, b){ return order.indexOf(a[1].slot) - order.indexOf(b[1].slot); })
+    .map(function(x){ var e = x[1]; return { id: x[0], name: mpName(e.ids), slot: MP_MEAL[e.slot] || 'Meal', stage: MP_STAGE[e.stage] || '', logged: mpLogged(e) }; });
+  return { day: day, items: items };
+};
+// Log a planned meal: the usual "Log a meal" pop-up opens with the foods, meal and one portion filled in
+window.mpLogEntry = function(id){
+  var p = state.mealPlan3d, e = p && p.entries && p.entries[id]; if (!e || typeof window.v86Open !== 'function') return;
+  var known = (typeof FOODS_ALL !== 'undefined' ? FOODS_ALL : []).map(function(f){ return f[0]; });
+  closeMealPlanner();
+  window.v86Open('solids', { foods: e.ids.filter(function(i){ return known.indexOf(i) >= 0; }), meal: MP_MEAL[e.slot], date: today() });
+  setTimeout(function(){ var g = document.getElementById('v86-g'); if (g && !g.value){ g.value = MP_PORTION[e.stage] || 125; g.dispatchEvent(new Event('input', { bubbles: true })); } }, 60);
+};
+window.openMealPlanner = function(){
+  if (document.getElementById('mealplanner-ov')) return;
+  var t = document.getElementById('solids3d-tpl'); if (!t) return;
+  var ov = document.createElement('div'); ov.id = 'mealplanner-ov';
+  ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-label','Meal planner');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9990;background:'+(document.body.classList.contains('night-mode')?'#12203A':'#F2EDE0')+';padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+  var f = document.createElement('iframe'); f.title = 'Meal planner';
+  f.style.cssText = 'border:0;width:100%;height:100%;display:block;background:transparent';
+  f.srcdoc = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Meal planner</title></head><body>' + t.innerHTML + '</body></html>';
+  ov.appendChild(f); document.body.appendChild(ov);
+  window._mpScroll = window.scrollY; document.documentElement.style.overflow = 'hidden';
+};
+window.closeMealPlanner = function(){
+  var ov = document.getElementById('mealplanner-ov'); if (ov) ov.remove();
+  document.documentElement.style.overflow = '';
+  if (typeof window._mpScroll === 'number') window.scrollTo(0, window._mpScroll);
+};
+
 PAGES['solids'] = function(el) {
   const hasBaby = !!state.babyDOB;
   const d = daysOld();
@@ -13801,6 +13876,11 @@ PAGES['solids'] = function(el) {
     const moLbl = babyAgeLbl();
     el.innerHTML = `
       <div class="page-header"><h2>🥄 Solids</h2><p>Solid-food meal log</p></div>
+      <div class="card" style="display:flex;align-items:center;gap:12px;cursor:pointer" onclick="openMealPlanner()" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMealPlanner()}">
+        <div style="flex:0 0 48px;height:48px;border-radius:14px;background:var(--acc,#FF8A6B);display:grid;place-items:center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2B2350" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11h18"/><path d="M12 11a8 8 0 0 1-8 8h16a8 8 0 0 1-8-8Z"/><path d="M12 4v3"/><path d="M9 5v2"/><path d="M15 5v2"/></svg></div>
+        <div style="flex:1"><div style="font-size:16px;font-weight:800;color:var(--ink)">Meal planner</div><div style="font-size:13px;color:var(--ink-2);line-height:1.4">Mix foods in 3D, recipes for your kitchen, menus for the nanny</div></div>
+        <div style="font-size:22px;color:var(--ink-3)" aria-hidden="true">›</div>
+      </div>
       <div class="card" style="text-align:center;padding:28px 20px">
         <div style="font-size:44px;margin-bottom:12px">🔒</div>
         <div style="font-size:17px;font-weight:800;color:var(--ink);margin-bottom:8px">Not quite yet</div>
@@ -13929,8 +14009,6 @@ PAGES['solids'] = function(el) {
     </div>
 
     ${recommenderHTML()}
-
-    ${plannerHTML()}
 
     ${hasIntake ? `
     <!-- INTAKE (grams visualizations) -->
@@ -21192,10 +21270,13 @@ B.solids = function(){
     return R(ic('leaf', 20), names, rx(e.reaction) || (e.meal || 'Logged'), days <= 0 ? 'Today' : (days < 7 ? WD[new Date(e.date + 'T00:00:00').getDay()] : dd(e.date)));
   }).join('');
   var wk = L.filter(function(e){ return e.date && dayNum(toDay(), e.date) < 7; }).length;
+  var mp = (typeof window.mpToday === 'function') ? window.mpToday() : null;
+  var mpRows = (mp && mp.items.length) ? SH("Today's menu", 'Day ' + mp.day) + mp.items.map(function(it){ return R(ic('leaf', 20), it.name, it.slot + ' · ' + it.stage, it.logged ? 'Logged' : 'Log it', it.logged ? '' : 'mealLog|' + it.id); }).join('') : '';
   return tiles([{ c: 'lime', ic: 'leaf', label: 'New food', act: 'solidNew' }, { c: 'yellow', ic: 'heart', label: 'Loved it', act: 'solidRx|loved' }, { c: 'coral', ic: 'bulb', label: 'Reaction', act: 'solidRx|reaction' }]) +
-    SH('Recent tastes', wk + ' this week') + (rows || empty('Log a meal to see it here'));
+    mpRows + SH('Recent tastes', wk + ' this week') + (rows || empty('Log a meal to see it here')) +
+    SH('Plan ahead', '') + R(ic('bulb', 20), 'Meal planner', '3D bowl, recipes for your kitchen, menus for the nanny', '', 'mealPlanner');
 };
-CFG.solids = { more: 'All details, planner and history' };
+CFG.solids = { more: 'All details and history' };
 
 /* ================= INSIGHTS ================= */
 B.rhythm = function(){
@@ -21429,6 +21510,8 @@ ACT.medLog = function(){
 };
 ACT.medNew = function(){ if (typeof openAddMedPrompt === 'function') openAddMedPrompt(); else openMore('Log a dose'); };
 ACT.medHist = function(){ MOREOPEN.meds = true; if (!window._medsHistOpen && typeof toggleMedsHist === 'function'){ toggleMedsHist(); setTimeout(function(){ openMore('History'); }, 150); } else openMore('History'); };
+ACT.mealPlanner = function(){ if (typeof openMealPlanner === 'function') openMealPlanner(); };
+ACT.mealLog = function(id){ if (typeof mpLogEntry === 'function') mpLogEntry(id); };
 ACT.solidNew = function(){ var m = moreEl(); if (m){ m.open = true; MOREOPEN.solids = true; scrollTo54(m); } };
 ACT.solidRx = function(r){ MOREOPEN.solids = true; if (typeof setSolidRxFilter === 'function') setSolidRxFilter(r); };
 ACT.milDone = function(){
@@ -24807,5 +24890,970 @@ try { new MutationObserver(settle).observe(document.getElementById('main-content
 /* v97: the running-timer bar sits above the page and nav, but under every pop-up (log sheets, dialogs, Hoot, notes, celebrations) */
 #v23-mini{z-index:150 !important}
 </style>
+<template id="solids3d-tpl">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#F2EDE0,#12203A);--card:light-dark(#FFFFFF,#2A2631);--ink:light-dark(#2B2350,#EEF1FA);--soft:light-dark(#6F6985,#A9B1C4);--line:light-dark(#ECE5D6,#3A4255);--coral:#FF8A6B;--mint:#86DDB9;--cream:#F5F0E6;--yellow:#FFD166;--sky:#8FD3FF;--lav:#AEBBFF;--tileink:#2B2350;--warn:light-dark(#993556,#FFB3CC);--warnbg:light-dark(#FBE7EE,#3B2333);--stage:light-dark(#FBF7EF,#1B2640);--chip:light-dark(#F5F0E6,#414D61);--sel:light-dark(#2B2350,#FFC2A6);--selink:light-dark(#FFFFFF,#2B2350)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "DM Sans",system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.wrap{max-width:480px;margin:0 auto;padding:12px 16px 48px}
+h1,h2,h3,.big3 b{font-family:"Bricolage Grotesque","DM Sans",system-ui,sans-serif}
+h2{font-size:22px;margin:26px 0 4px;font-weight:800;line-height:1.2}
+.sub{font-size:14px;color:var(--soft);margin:0 0 12px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+
+<div class="wrap">
+
+<style>
+.top{display:flex;align-items:center;gap:10px;padding:6px 0 10px}
+.top h1{font-size:34px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-.5px;flex:1}
+.back{width:44px;height:44px;border-radius:14px;border:0;background:var(--chip);font-size:22px}
+.note{font-size:13px;color:var(--soft);margin:0 0 14px}
+</style>
+<div class="top"><button class="back" id="closeBtn" aria-label="Back to Solids">‹</button><h1>Meal planner</h1></div>
+<p class="note">Mix foods, get recipes for your kitchen, and plan menus for the nanny.</p>
+
+<style>
+.dish{background:var(--card);border-radius:24px;border:1px solid var(--line);overflow:hidden}
+.dhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 14px 0}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;background:var(--mint);color:#14513A;border-radius:999px;padding:6px 12px}
+.pill i{width:8px;height:8px;border-radius:50%;background:#14513A}
+.spin{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 14px;height:44px;font-size:14px;font-weight:700}
+#stage{position:relative;height:clamp(260px,72vw,330px);background:var(--stage);margin:10px 12px 0;border-radius:18px;touch-action:pan-y;cursor:grab}
+#stage canvas{display:block;width:100%!important;height:100%!important;border-radius:18px}
+#stage .hint{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:12px;color:var(--soft);pointer-events:none}
+#stage .load{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;color:var(--soft)}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:var(--chip);padding:5px;border-radius:16px;margin:12px}
+.tabs button{border:0;background:none;border-radius:12px;height:44px;font-size:15px;font-weight:700;color:var(--soft)}
+.tabs button[aria-selected=true]{background:var(--sel);color:var(--selink)}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0 12px 12px}
+.fact{background:var(--cream);color:var(--tileink);border-radius:16px;padding:10px}
+.fact:nth-child(2){background:var(--yellow)}.fact:nth-child(3){background:var(--sky)}
+.fact small{display:block;font-size:12px;color:var(--tileink);opacity:.75}
+.fact b{display:block;font-size:14px;line-height:1.25;margin-top:2px}
+</style>
+<section class="dish" aria-label="3D dish">
+  <div class="dhead"><span class="pill" id="texName"><i></i>Thick porridge</span><button class="spin" id="spin" aria-pressed="true">⟳ Rotate</button></div>
+  <div id="stage"><div class="load" id="load">Loading 3D…</div><div class="hint">Drag to turn</div></div>
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" aria-selected="true" data-s="0">6–8 mo</button>
+    <button role="tab" aria-selected="false" data-s="1">9–11 mo</button>
+    <button role="tab" aria-selected="false" data-s="2">12–23 mo</button>
+  </div>
+  <div class="facts">
+    <div class="fact"><small>Texture</small><b id="fTex"></b></div>
+    <div class="fact"><small>Per meal</small><b id="fAmt"></b></div>
+    <div class="fact"><small>Each day</small><b id="fFreq"></b></div>
+  </div>
+</section>
+
+<style>
+.tray{display:flex;flex-wrap:wrap;gap:8px}
+.tag{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 6px 0 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-weight:600;font-size:15px}
+.tag i,.row i{width:18px;height:18px;border-radius:50%;flex:none;border:2px solid rgba(0,0,0,.08)}
+.tag button{width:32px;height:32px;border-radius:50%;border:0;background:var(--chip);font-size:16px;line-height:1}
+.tag em{font-style:normal;font-size:11px;font-weight:700;color:var(--warn);background:var(--warnbg);border-radius:6px;padding:1px 6px}
+.empty{color:var(--soft);font-size:14px;padding:10px 0}
+.picker{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:12px}
+.picker input{width:100%;height:46px;border-radius:14px;border:1px solid var(--line);background:var(--bg);padding:0 14px;font-size:16px}
+.cats{display:flex;gap:6px;overflow-x:auto;padding:10px 0 4px;scrollbar-width:none}
+.cats button{flex:none;height:36px;border-radius:999px;border:1px solid var(--line);background:none;padding:0 12px;font-size:13px;font-weight:700;color:var(--soft)}
+.cats button[aria-pressed=true]{background:var(--sel);color:var(--selink);border-color:var(--sel)}
+.list{max-height:320px;overflow-y:auto;margin-top:6px}
+.row{width:100%;display:flex;align-items:center;gap:10px;min-height:52px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;padding:6px 2px}
+.row span{flex:1}.row small{display:block;font-size:12px;color:var(--soft)}
+.row b{font-weight:600}
+.row .add{font-size:13px;font-weight:800;color:var(--soft)}
+.row[aria-pressed=true] .add{color:var(--ink)}
+.row .al{font-size:11px;font-weight:700;color:var(--warn);background:var(--warnbg);border-radius:6px;padding:1px 6px;margin-left:6px}
+.row .ok,.row .lv,.row .tr,.row .nw{font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;color:#2B2350}
+.row .ok{background:var(--mint)}.row .lv{background:var(--yellow)}.row .tr{background:var(--chip);color:var(--soft)}.row .nw{background:var(--sky)}
+.itag{font-size:13px!important;font-weight:700;color:var(--ink)!important}
+.pdt{font-size:13px;color:var(--soft);font-weight:700}.pdate{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-weight:700}
+.pt .lg{color:#14513A;background:var(--mint);border-radius:6px;padding:0 6px;font-weight:700}
+</style>
+<h2>What's in the bowl</h2>
+<p class="sub">Mix up to 6 foods. Tap × to take one out.</p>
+<div class="tray" id="tray"></div>
+<div class="picker">
+  <label for="q" class="sub" style="display:block;margin:0 0 6px">Add foods</label>
+  <input id="q" type="search" placeholder="Search 100 foods, e.g. salmon" autocomplete="off">
+  <div class="cats" id="cats"></div>
+  <div class="list" id="list"></div>
+</div>
+
+<style>
+.recipe{margin-top:4px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px}
+.recipe h3{font-size:22px;line-height:1.15;margin:0 0 4px;font-weight:800}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.meta span{font-size:13px;font-weight:700;background:var(--chip);border-radius:999px;padding:4px 10px}.meta span:first-child{background:var(--mint);color:#14513A}
+.recipe h4{font-size:15px;margin:14px 0 6px;font-weight:800}
+.ing{list-style:none;margin:0;padding:0}
+.ing li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+.ing li b{font-weight:700;white-space:nowrap}
+.steps{margin:0;padding-left:20px}.steps li{margin:0 0 8px;font-size:15px}
+.steps li strong{font-weight:700}
+.warn{margin-top:12px;background:var(--warnbg);color:var(--warn);border-radius:14px;padding:10px 12px;font-size:14px}
+.warn p{margin:0 0 4px}.warn p:last-child{margin:0}
+</style>
+<style>
+.batch{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:14px;margin-bottom:12px}
+.batch label{font-weight:800;font-size:15px;display:block;margin-bottom:8px}
+.bctl{display:flex;gap:8px;align-items:center}
+.bctl input{width:0;flex:1;height:52px;border-radius:14px;border:1px solid var(--line);background:var(--bg);text-align:center;font-size:24px;font-weight:800}
+.bctl .pm{width:52px;height:52px;border-radius:14px;border:0;background:var(--chip);font-size:24px;font-weight:700}
+.unit{display:flex;background:var(--chip);border-radius:14px;padding:4px}
+.unit button{border:0;background:none;width:44px;height:44px;border-radius:10px;font-weight:800;color:var(--soft)}
+.unit button[aria-pressed=true]{background:var(--card);color:var(--ink)}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.presets button{height:36px;border-radius:999px;border:1px solid var(--line);background:none;padding:0 12px;font-size:13px;font-weight:700}
+.presets button[aria-pressed=true]{background:var(--sel);color:var(--selink);border-color:var(--sel)}
+.bnote{font-size:14px;margin:10px 0 0;color:var(--soft)}.bnote b{color:var(--ink)}
+.nut{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:14px;margin-top:12px}
+.nut h3{margin:0 0 2px;font-size:17px;font-weight:800}
+.big3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.big3 div{background:var(--cream);color:var(--tileink);border-radius:16px;padding:10px}.big3 div:nth-child(2){background:var(--yellow)}.big3 div:nth-child(3){background:var(--sky)}
+.big3 small{color:var(--tileink)!important;opacity:.75}
+.big3 b{display:block;font-size:24px;line-height:1.1;font-weight:800}.big3 small{font-size:12px;color:var(--soft)}
+.bar{margin:8px 0}.bar p{display:flex;justify-content:space-between;margin:0 0 4px;font-size:13px}
+.bar>span{display:block;height:8px;border-radius:4px;background:var(--chip);overflow:hidden}.bar>span>i{display:block;height:100%;background:var(--coral);border-radius:4px}
+.more{font-size:14px;color:var(--soft);margin:10px 0 0}
+.ing li small{display:block;font-size:12px;color:var(--soft);font-weight:500;text-align:right}
+</style>
+<style>
+.kitrow{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px 10px 10px 14px;margin-top:22px}
+.kitrow .kt{flex:1}.kitrow small{display:block;font-size:12px;color:var(--soft);font-weight:700}.kitrow b{display:block;font-size:14px;line-height:1.3}
+.kitrow button{height:44px;border-radius:14px;border:0;background:var(--chip);padding:0 16px;font-weight:800}
+.ksheet{position:fixed;inset:0;z-index:50;display:none;background:rgba(18,32,58,.45);align-items:flex-end;justify-content:center}
+.ksheet.on{display:flex}
+.kpanel{background:var(--bg);width:100%;max-width:520px;max-height:94vh;overflow:auto;border-radius:24px 24px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.kpanel h2{margin:4px 0 2px}
+#kscene{position:relative;height:clamp(230px,62vw,300px);background:var(--stage);border-radius:18px;touch-action:pan-y;cursor:pointer;margin:10px 0}
+#kscene canvas{display:block;width:100%!important;height:100%!important;border-radius:18px}
+#kscene .load{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;color:var(--soft)}
+#kscene .hint{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:12px;color:#6F6985;pointer-events:none}
+.kchips{display:flex;flex-wrap:wrap;gap:6px}
+.kchips button{height:36px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:13px;font-weight:700;color:var(--soft)}
+.kchips button[aria-pressed=true]{background:var(--sel);color:var(--selink);border-color:var(--sel)}
+.kdone{width:100%;height:48px;border-radius:16px;border:0;background:var(--coral);color:#2B2350;font-weight:800;font-size:16px;margin-top:14px}
+.tool{display:inline-block;font-size:12px;font-weight:800;background:var(--sky);color:#2B2350;border-radius:6px;padding:0 6px;margin:0 2px;vertical-align:1px}
+.tool.none{background:var(--warnbg);color:var(--warn)}
+</style>
+<div class="kitrow"><span class="kt"><small>Your kitchen</small><b id="kitSum"></b></span><button id="kitEdit" aria-haspopup="dialog">Edit</button></div>
+<div class="ksheet" id="ksheet" role="dialog" aria-modal="true" aria-labelledby="ktitle"><div class="kpanel">
+  <h2 id="ktitle">What's in your kitchen?</h2>
+  <p class="sub" style="margin:0">Tap the appliances you have. Recipes only use these. You can change it later.</p>
+  <div id="kscene"><div class="load">Loading kitchen…</div><div class="hint">Tap to pick · drag to look around</div></div>
+  <div class="kchips" id="kchips" role="group" aria-label="Appliances"></div>
+  <button class="kdone" id="kdone">Done</button>
+</div></div>
+
+<h2>Recipe for this mix</h2>
+<p class="sub">Set how much to make. Every amount below is worked out from it.</p>
+<div class="batch">
+  <label for="bsize">How much to make</label>
+  <div class="bctl"><button class="pm" id="bminus" aria-label="Make less">−</button><input id="bsize" type="number" inputmode="numeric" min="25" max="3000" step="25"><button class="pm" id="bplus" aria-label="Make more">+</button>
+    <div class="unit" role="group" aria-label="Unit"><button data-u="g" aria-pressed="true">g</button><button data-u="ml" aria-pressed="false">ml</button></div></div>
+  <div class="presets" id="presets"></div>
+  <p class="bnote" id="bnote"></p>
+</div>
+<article class="recipe" id="recipe" aria-live="polite"></article>
+<section class="nut" id="nut" aria-live="polite"></section>
+
+<style>
+.plan{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px}
+.prow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.prow label{font-weight:800;font-size:14px;margin-right:4px}
+.dstep{display:flex;align-items:center;gap:4px}
+.dstep button{width:44px;height:44px;border-radius:12px;border:0;background:var(--chip);font-size:20px;font-weight:800}
+.dstep input{width:64px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);text-align:center;font-weight:800;font-size:17px}
+#pslots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0}
+#pslots button{height:44px;border-radius:12px;border:1px solid var(--line);background:none;font-size:13px;font-weight:700;color:var(--soft)}
+#pslots button[aria-pressed=true]{background:var(--sel);color:var(--selink);border-color:var(--sel)}
+.psave{width:100%;height:48px;border-radius:14px;border:0;background:var(--coral);color:#2B2350;font-weight:800;font-size:15px}
+.pday{margin-top:14px}.pday h4{margin:0 0 6px;font-size:15px}.pday h4 small{color:var(--soft);font-weight:500;margin-left:4px}
+.pent{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.pent .dots{flex:0 0 auto;display:flex;gap:2px}.pent .dots i{width:10px;height:10px}
+.pt{flex:1}.pt small{display:block;font-size:12px;color:var(--soft)}.pt b{display:block;font-size:14px;line-height:1.3}
+.ic{height:36px;min-width:36px;border-radius:10px;border:1px solid var(--line);background:none;font-size:13px;font-weight:700;padding:0 10px}
+.ic.x{font-size:18px;padding:0}
+.pexport{width:100%;height:48px;border-radius:14px;border:2px solid var(--ink);background:none;font-weight:800;font-size:15px;margin-top:14px}
+.pexport:disabled{opacity:.4;cursor:default}
+#psync{font-size:12px;color:var(--soft);margin:8px 0 0}
+.toast button{border:0;background:none;color:inherit;font-weight:800;text-decoration:underline;padding:0 0 0 6px}
+</style>
+<h2>Menu plan</h2>
+<p class="sub">Save the bowl to a day and a meal. Export the plan for your nanny, in Indonesian.</p>
+<div class="plan">
+  <div class="prow"><label for="pday">Day</label><div class="dstep"><button id="pdm" aria-label="Earlier day">−</button><input id="pday" type="number" inputmode="numeric" min="1" max="365"><button id="pdp" aria-label="Later day">+</button></div><span class="pdt" id="pdate"></span></div>
+  <div class="prow" style="margin-top:8px"><label for="pstart">Day 1 was</label><input id="pstart" class="pdate" type="date"></div>
+  <div id="pslots" role="group" aria-label="Meal"></div>
+  <button class="psave" id="psave">Save to Day 1</button>
+  <div id="plist"></div>
+  <button class="pexport" id="pexport">Export for the nanny (.xlsx)</button>
+  <p id="psync">Saved on this phone.</p>
+</div>
+
+<style>
+.ideas{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 2px 8px;scrollbar-width:none}
+.idea{flex:0 0 78%;scroll-snap-align:start;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.idea h3{margin:0;font-size:17px;line-height:1.2;font-weight:800}
+.idea p{margin:0;font-size:14px;color:var(--soft)}
+.dots{display:flex;gap:4px}.dots i{width:14px;height:14px;border-radius:50%;border:2px solid rgba(0,0,0,.06)}
+.idea .use{margin-top:auto;height:44px;border-radius:14px;border:0;background:var(--coral);color:#2B2350;font-weight:800}
+.navs{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
+.navs button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:18px}
+.small{font-size:13px;color:var(--soft);margin-top:18px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--sel);color:var(--selink);padding:10px 16px;border-radius:12px;font-size:14px;transition:.25s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+<h2>Recipe ideas</h2>
+<p class="sub">Tap one to put it in the bowl and see its recipe.</p>
+<div class="ideas" id="ideas"></div>
+<div class="navs"><button id="prev" aria-label="Previous recipe">‹</button><button id="next" aria-label="Next recipe">›</button></div>
+<p class="small">Amounts follow WHO guidance on complementary feeding. Recipes are general ideas: check with your doctor about allergies and anything specific to your baby.</p>
+<div class="toast" id="toast" role="status"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+document.getElementById('closeBtn').onclick=()=>{try{BR&&BR.close()}catch(e){}};
+// ---------- data ----------
+const BR=(()=>{try{return parent.babyosBridge||null}catch(e){return null}})();
+document.documentElement.dataset.theme=BR&&BR.night()?'dark':'light';
+const RAW=BR?BR.foods():[]; // [id, name, group, from, texture, allergen, prep], the app's own food list
+// what Baby has tried, loved or reacted to, from the Solids log: id -> {tried, loved, liked, neutral, disliked, reaction}
+const FS=(()=>{try{return BR&&BR.foodStatus?BR.foodStatus():{}}catch(e){return {}}})();
+const stOf=id=>FS[id]||{};
+function badge(f){if(!BR)return f.allergen?'<span class="al">Allergen</span>':'';const s=stOf(f.id);let h='';
+  if(s.reaction)h+='<span class="al">Reacted before</span>';else if(f.allergen)h+=s.tried?'<span class="ok">Allergen, tried</span>':'<span class="al">Allergen</span>';
+  h+=s.tried?(s.loved?'<span class="lv">Loved</span>':'<span class="tr">Tried</span>'):'<span class="nw">New</span>';return h}
+// look of each food in 3D: colour and piece shape
+const LOOK={1:['#E9883F','chunk'],2:['#F0893B','coin'],3:['#4E8F3A','floret'],4:['#F2A141','chunk'],5:['#7DB547','ball'],6:['#4F8E3E','leaf'],7:['#EFE7D2','floret'],8:['#8DB860','coin'],9:['#E6D6AE','coin'],10:['#6FA54A','strip'],11:['#E8D49C','chunk'],12:['#F39A3B','chunk'],13:['#9E2A4A','chunk'],14:['#E5483B','strip'],15:['#3F7A3A','leaf'],16:['#7FAF55','strip'],17:['#E5533D','chunk'],18:['#A9CF7A','coin'],19:['#F4CF4A','ball'],20:['#B9A48A','chunk'],
+21:['#A6C35D','chunk'],22:['#F3E2A0','coin'],23:['#EEDC9A','chunk'],24:['#E3DC97','chunk'],25:['#F6B13C','chunk'],26:['#F6B98A','chunk'],27:['#F59B54','chunk'],28:['#7A3554','chunk'],29:['#4A5A9C','ball'],30:['#E2475A','chunk'],31:['#8EB847','coin'],32:['#F2C27E','chunk'],33:['#F3A24C','chunk'],34:['#D94263','ball'],35:['#F0636B','chunk'],36:['#A3203A','ball'],37:['#F5D24E','chunk'],38:['#F5A03A','chunk'],99:['#8C4F6B','chunk'],
+39:['#E9DCC0','grain'],40:['#E3D2AE','grain'],41:['#F3EAD8','grain'],42:['#D9A35C','toast'],43:['#5E5753','speck'],44:['#F1D58A','pasta'],45:['#E8D9B0','grain'],46:['#EAD48C','grain'],47:['#B48E66','grain'],48:['#D8C49C','grain'],49:['#EDD9A0','grain'],50:['#C9A877','grain'],51:['#D2A867','toast'],100:['#9C7656','grain'],
+52:['#EED7B5','cube'],53:['#8B4A3B','cube'],54:['#9A5A48','cube'],55:['#E8D1AE','cube'],56:['#F29A72','flake'],57:['#F3EDE2','flake'],58:['#F6E7B5','egg'],65:['#E2BFA0','cube'],66:['#9C9A93','flake'],67:['#6E2E2A','cube'],71:['#F2ECDF','flake'],72:['#A9A39A','flake'],75:['#F4A584','chunk'],76:['#C98F7E','flake'],77:['#8E5240','cube'],
+59:['#E58E4E','ball'],60:['#B97A45','dollop'],61:['#D9B98A','dollop'],62:['#F3EBD8','cube'],63:['#B98A5E','dollop'],64:['#9C7552','dollop'],68:['#E2C07C','ball'],69:['#3A3036','ball'],70:['#A8B95A','ball'],73:['#8E2F35','ball'],74:['#EFE3C2','ball'],78:['#79A848','ball'],
+79:['#FAF6EE','dollop'],80:['#F4D05E','shred'],81:['#F2BE3C','egg'],82:['#F4D56A','egg'],83:['#F7E3A0','oil'],84:['#F7F2E6','dollop'],85:['#F8F3EA','dollop'],86:['#F5EEDC','cube'],
+87:['#C9B14A','oil'],88:['#9A5B32','speck'],89:['#EFE6CF','speck'],90:['#E3A21A','speck'],91:['#3F8A3A','leaf'],92:['#8A6236','speck'],93:['#6E9B45','leaf'],94:['#E7C98B','speck'],95:['#4E9440','leaf'],96:['#4FA05A','leaf'],97:['#8E5A36','speck'],98:['#C9432E','speck']};
+const GROUPS=['Vegetables','Fruits','Grains & Carbs','Protein — Meat & Fish','Protein — Legumes','Dairy & Eggs','Herbs & Flavours'];
+const SHORT={'Protein — Meat & Fish':'Meat & fish','Protein — Legumes':'Legumes & nuts','Dairy & Eggs':'Dairy & eggs','Herbs & Flavours':'Herbs & spices','Grains & Carbs':'Grains'};
+const F={};RAW.forEach(r=>{const [c,shape]=LOOK[r[0]]||['#D8C3A5','chunk'];F[r[0]]={id:r[0],name:r[1],group:r[2],from:parseInt(r[3])||6,tex:r[4],allergen:r[5],prep:r[6],c,shape}});
+const STAGES=[
+  {name:'Thick porridge',tex:'Smooth, thick, mashed',amt:'2–3 spoons, up to ½ cup',freq:'2–3 meals + 1–2 snacks',from:6,mult:1,portion:'about 125 ml'},
+  {name:'Chunky mash',tex:'Finely chopped, soft lumps',amt:'½ cup (125 ml)',freq:'3–4 meals + 1–2 snacks',from:9,mult:1.5,portion:'about 125 ml'},
+  {name:'Family food',tex:'Bite-size family food',amt:'¾–1 cup (175–250 ml)',freq:'3–4 meals + 1–2 snacks',from:12,mult:2.2,portion:'175–250 ml'},
+];
+const IDEAS=[
+  {n:'Beef, carrot & rice porridge',ids:[41,53,2,87],why:'Iron-rich everyday bowl, like bubur daging wortel.',tip:'Simmer the beef low and slow so it blends soft.'},
+  {n:'Chicken liver & spinach rice',ids:[41,67,6,87],why:'A small iron boost. Liver only once or twice a week.',tip:'Use a little liver (about 1 tsp per meal) mixed into the rice.'},
+  {n:'Salmon & sweet potato mash',ids:[56,1,83],why:'Omega-3 fats with a naturally sweet base.',tip:'Check carefully for bones before mashing.'},
+  {n:'Red lentil & pumpkin dal',ids:[59,12,90,87],why:'Plant protein and iron; a soft, golden dal.',tip:'Red lentils melt as they cook, so no blender is needed by 9 months.'},
+  {n:'Tofu, pumpkin & rice',ids:[41,62,12],why:'Gentle plant protein; soy is a common allergen.',tip:'Use soft tofu and mash it straight into the rice.'},
+  {n:'Egg yolk & avocado mash',ids:[81,21],why:'No-cook bowl apart from the egg; healthy fats.',tip:'Hard-boil the egg 10–12 minutes so the yolk is fully set.'},
+  {n:'Banana oat porridge',ids:[40,22,88],why:'A breakfast bowl with no added sugar.',tip:'Ripe banana sweetens it, so nothing else is needed.'},
+  {n:'Chicken, broccoli & quinoa',ids:[52,3,45,87],why:'Protein, greens and a new grain.',tip:'Rinse quinoa well before cooking to remove bitterness.'},
+  {n:'Sardine & potato mash',ids:[66,11,93,87],why:'Calcium and omega-3 from soft fish bones.',tip:'Choose sardines in water or oil, never in salty brine.'},
+  {n:'Mango chia yogurt',ids:[79,25,43],why:'A cool snack with fruit and seeds.',tip:'Soak chia in the yogurt for 15 minutes so it is soft.'},
+  {n:'Beef & tomato pasta',ids:[44,53,17,91,87],why:'A first family-style pasta.',tip:'Cook pasta past al dente so it squashes easily.'},
+  {n:'Chickpea & zucchini stew',ids:[68,8,92,87],why:'Iron and fibre with mild spice.',tip:'Peel chickpea skins for the smoothest texture.'},
+];
+// approximate nutrition per 100 g as served (cooked where it is cooked): kcal, protein g, fat g, carbs g, iron mg
+const NUT={1:[76,1.4,.1,17.7,.7],2:[35,.8,.2,8.2,.3],3:[35,2.4,.4,7.2,.7],4:[40,.9,.1,10.5,.6],5:[84,5.4,.2,15.6,1.5],6:[23,3,.3,3.8,3.6],7:[23,1.8,.5,4.1,.3],8:[15,1.1,.4,2.7,.4],9:[71,1.3,.3,17,.6],10:[35,1.9,.3,7.9,.7],11:[87,1.9,.1,20,.3],12:[20,.7,.1,4.9,.6],13:[44,1.7,.2,10,.8],14:[28,1,.2,6.7,.5],15:[36,2.9,1.2,5.6,1],16:[22,2.4,.2,4.1,.9],17:[18,.9,.2,3.9,.3],18:[15,.7,.1,3.6,.3],19:[96,3.4,1.5,21,.5],20:[28,2.2,.5,5.3,1.7],
+21:[160,2,14.7,8.5,.6],22:[89,1.1,.3,22.8,.3],23:[52,.3,.2,13.8,.1],24:[57,.4,.1,15,.2],25:[60,.8,.4,15,.2],26:[39,.9,.3,9.5,.3],27:[43,.5,.3,10.8,.3],28:[46,.7,.3,11.4,.2],29:[57,.7,.3,14.5,.3],30:[32,.7,.3,7.7,.4],31:[61,1.1,.5,14.7,.3],32:[34,.8,.2,8.2,.2],33:[48,1.4,.4,11.1,.4],34:[52,1.2,.7,11.9,.7],35:[30,.6,.2,7.6,.2],36:[63,1.1,.2,16,.4],37:[50,.5,.1,13.1,.3],38:[47,.9,.1,11.8,.1],99:[74,.8,.3,19.2,.4],
+39:[75,2.2,1.2,13,6],40:[71,2.5,1.5,12,.9],41:[130,2.7,.3,28,.2],42:[250,10,3.5,43,2.5],43:[486,17,31,42,7.7],44:[158,5.8,.9,31,.9],45:[120,4.4,1.9,21.3,1.5],46:[119,3.5,1,23.7,.6],47:[92,3.4,.6,19.9,.8],48:[123,2.3,.4,28.2,1.3],49:[112,3.8,.2,23.2,.4],50:[120,4.5,.8,24,1],51:[430,9,14,68,3],100:[101,3.9,.7,19.9,2.1],
+52:[165,31,3.6,0,1],53:[220,27,12,0,2.7],54:[258,25.6,16.5,0,1.9],55:[189,29,7,0,1.4],56:[206,22,12,0,.3],57:[105,23,.9,0,.5],58:[155,12.6,10.6,1.1,1.2],65:[242,27,14,0,.9],66:[208,24.6,11.5,0,2.9],67:[167,24.5,6.5,.9,11.6],71:[111,22.5,1.6,0,.2],72:[262,24,18,0,1.6],75:[99,24,.3,.2,.5],76:[116,25.5,.8,0,1.5],77:[201,23.5,11.2,0,2.7],
+59:[116,9,.4,20,3.3],60:[588,25,50,20,1.9],61:[595,17,54,21,8.9],62:[76,8.1,4.8,1.9,5.4],63:[614,21,56,19,3.5],64:[650,15,65,14,2.9],68:[164,8.9,2.6,27.4,2.9],69:[132,8.9,.5,23.7,2.1],70:[118,8.3,.4,21.1,1.3],73:[127,8.7,.5,22.8,2.9],74:[115,7.8,.4,20.9,2.4],78:[121,11.9,5.2,8.9,2.3],
+79:[61,3.5,3.3,4.7,.1],80:[403,25,33,1.3,.7],81:[322,15.9,26.5,3.6,2.7],82:[149,10,11,1.6,1.3],83:[717,.9,81,.1,0],84:[98,11,4.3,3.4,.1],85:[174,11.3,13,3,.4],86:[296,21,23,3,.2],
+87:[884,0,100,0,.6],88:[247,4,1.2,81,8.3],89:[149,6.4,.5,33,1.7],90:[312,9.7,3.3,67,55],91:[23,3.2,.6,2.7,3.2],92:[375,17.8,22,44,66],93:[43,3.5,1.1,7,6.6],94:[80,1.8,.8,18,.6],95:[23,2.1,.5,3.7,1.8],96:[70,3.8,.9,15,5.1],97:[525,5.8,36,49,3],98:[282,14,13,54,21]};
+// daily needs: energy from solids (WHO), iron and protein (US recommended intakes)
+const NEED=[{kcal:200,iron:11,prot:11},{kcal:300,iron:11,prot:11},{kcal:550,iron:7,prot:13}];
+const PORTION=[125,125,200];
+let picked=[41,53,2], stage=0, group='All', q='', batch=null, unit='g';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),1800)};
+
+// ---------- recipe ----------
+const isGrain=f=>f.group==='Grains & Carbs'&&f.shape!=='speck';
+// default grams per batch for one food, at stage multiplier m
+function baseGrams(f,m){
+  const big=m>1.6;
+  if(f.shape==='speck'&&f.group==='Herbs & Flavours')return big?0.6:0.3;
+  if(f.shape==='oil')return big?7:4.5;
+  if(f.shape==='leaf'&&f.group==='Herbs & Flavours')return big?2.5:1.5;
+  if(f.id===43)return big?8:4;
+  if([60,61,63,64].includes(f.id))return big?5:2.7;
+  if(f.id===67)return 20*m;
+  if(f.id===81)return big?34:17;
+  if(f.id===58||f.id===82)return big?75:50;
+  if([79,84,85].includes(f.id))return 45*m;
+  if(f.id===80)return 15*m;
+  if(isGrain(f))return f.shape==='toast'?(big?56:28):60*m;
+  if(f.group==='Protein — Meat & Fish')return 50*m;
+  if(f.group==='Protein — Legumes')return 40*m;
+  if(f.group==='Fruits')return 60*m;
+  return 45*m;
+}
+const half=x=>{const r=Math.round(x*2)/2,w=Math.floor(r);return (w?w:'')+(r-w?'½':'')||'½'};
+const quarter=x=>{const r=Math.round(x*4)/4,w=Math.floor(r),fr={0:'',0.25:'¼',0.5:'½',0.75:'¾'}[r-w];return (w?w+(fr?' ':''):'')+(fr||(w?'':'¼'))};
+function measure(f,g){
+  if(f.shape==='speck'&&f.group==='Herbs & Flavours')return g<0.5?'a tiny pinch':g<1.2?'a small pinch':half(g/2.5)+' tsp';
+  if(f.shape==='leaf'&&f.group==='Herbs & Flavours')return Math.max(1,Math.round(g/0.5))+' leaves';
+  if(f.shape==='oil')return half(g/4.5)+' tsp';
+  if(f.id===43)return half(g/4)+' tsp';
+  if([60,61,63,64].includes(f.id))return half(g/5.3)+' tsp';
+  if(f.id===81)return half(g/17)+(g/17>1.25?' yolks':' yolk');
+  if(f.id===58||f.id===82)return half(g/50)+(g/50>1.25?' eggs':' egg');
+  if(f.shape==='toast')return half(g/28)+(g/28>1.25?' slices':' slice');
+  const tb=g/(isGrain(f)?10:f.id===80?6:15);
+  return tb>=8?quarter(tb/16)+' cup':half(tb)+' tbsp';
+}
+const fmtG=g=>g>=10?Math.round(g/5)*5:g>=1?Math.round(g*2)/2:Math.round(g*10)/10;
+function batchInfo(){
+  const m=STAGES[stage].mult, fs=picked.map(i=>F[i]);
+  // the mix keeps its proportions; the suggested batch is 3 meals for this stage
+  const base=fs.map(f=>baseGrams(f,m)), sum=base.reduce((a,b)=>a+b,0)||1, def=PORTION[stage]*3;
+  const total=batch??def, k=total/sum;
+  return {fs,def,total,grams:base.map(g=>g*k)};
+}
+function firstSentence(t){const m=String(t).match(/^[^.]*\./);return m?m[0]:t}
+function title(fs){
+  const main=fs.filter(f=>!['speck','oil'].includes(f.shape)&&f.group!=='Herbs & Flavours');
+  const names=(main.length?main:fs).map(f=>f.name.replace(/\s*\(.*?\)/,'').replace(/ \/.*/,'').toLowerCase());
+  const word=stage===0?'porridge':stage===1?'mash':'plate';
+  let t=names.length>1?names.slice(0,-1).join(', ')+' & '+names[names.length-1]:names[0];
+  return t.charAt(0).toUpperCase()+t.slice(1)+(stage===2&&main.length>1?' plate':main.some(isGrain)||stage===0?' '+word:' '+word);
+}
+function warnHTML(al,notYet,fs){const out=[];
+  if(BR){const newF=fs.filter(f=>!stOf(f.id).tried),rx=fs.filter(f=>stOf(f.id).reaction),alNew=al.filter(f=>!stOf(f.id).tried);
+    if(rx.length)out.push(`<p><strong>Reacted before:</strong> ${esc(rx.map(f=>f.name).join(', '))}. Check with your doctor before offering it again.</p>`);
+    if(alNew.length)out.push(`<p><strong>New allergen:</strong> ${esc(alNew.map(f=>f.name).join(', '))}. Offer it on its own a few times first, and watch for reactions.</p>`);
+    if(newF.length>1)out.push(`<p><strong>${newF.length} new foods:</strong> ${esc(newF.map(f=>f.name).join(', '))}. Baby has not tried these yet. Introduce one new food at a time, a few days apart, before mixing them.</p>`)}
+  else if(al.length)out.push(`<p><strong>Allergens:</strong> ${esc(al.map(f=>f.name).join(', '))}. Offer each one on its own a few times before mixing it with other new foods, and watch for reactions.</p>`);
+  if(notYet.length)out.push(`<p><strong>Not yet:</strong> ${esc(notYet.map(f=>f.name+' (from '+f.from+' months)').join(', '))}.</p>`);
+  return out.length?`<div class="warn">${out.join('')}</div>`:''}
+function recipe(){
+  const S=STAGES[stage], B=batchInfo(), fs=B.fs;
+  if(!fs.length){$('recipe').innerHTML='<p class="empty">Add a food to see a recipe.</p>';$('nut').innerHTML='';return}
+  const portions=B.total/PORTION[stage];
+  const cooks=fs.filter(f=>!['speck','oil'].includes(f.shape)&&!(f.shape==='leaf'&&f.group==='Herbs & Flavours'));
+  const flav=fs.filter(f=>!cooks.includes(f));
+  const young=fs.filter(f=>f.from>S.from+ (stage===2?11:stage===1?2:2));
+  const notYet=fs.filter(f=>f.from>(stage===0?8:stage===1?11:23));
+  const al=fs.filter(f=>f.allergen);
+  const how=cooks.map(f=>howTo(f)), cookMin=Math.max(0,...how.map(h=>h.min)), mins=10+cookMin;
+  const bl=BLEND.find(x=>own.has(x)),used=[...new Set(how.map(h=>h.app).filter(a=>a&&a!=='any').concat(stage===0?(bl?[bl]:own.has('sieve')?['sieve']:[]):[]))];
+  const steps=[];
+  cooks.forEach((f,i)=>{const h=how[i];steps.push(`<strong>${esc(f.name)}</strong> ${h.app===null?'<span class="tool none">No appliance</span>':h.app==='any'?'':`<span class="tool">${esc(AN[h.app])}</span>`}: ${esc(h.text)}`)});
+  if(flav.length)steps.push(`<strong>Flavour:</strong> stir in ${esc(flav.map(f=>f.name.toLowerCase()).join(', '))} near the end of cooking. No salt, stock cubes or sugar.`);
+  steps.push(textureStep());
+  if(stage===0)steps.push('<strong>Liquid:</strong> add breast milk, formula or cooking water a spoon at a time while '+(BLEND.some(x=>own.has(x))?'blending':'mashing')+'. It is not counted in the amounts or nutrition.');
+  steps.push(`<strong>Serve:</strong> cool to lukewarm and offer about ${PORTION[stage]} ${unit} per meal. Keep the rest in the fridge for up to 2 days, or freeze portions for up to a month.`);
+  $('recipe').innerHTML=`<h3>${esc(title(fs))}</h3>
+    <div class="meta"><span>${S.name}</span><span>About ${mins>=120?Math.round(mins/60)+' h':mins+' min'}</span><span>${B.total} ${unit} · ${portions<1.5?'1 meal':'about '+Math.round(portions)+' meals'}</span></div>
+    ${used.length?`<p class="sub" style="margin:0 0 4px">Uses: ${used.map(a=>esc(AN[a])).join(', ')}</p>`:''}<h4>Ingredients</h4><ul class="ing">${fs.map((f,k)=>`<li><span>${esc(f.name)}</span><b>${fmtG(B.grams[k])} g<small>about ${esc(measure(f,B.grams[k]))}</small></b></li>`).join('')}</ul>
+    <h4>Steps</h4><ol class="steps">${steps.map(s=>`<li>${s}</li>`).join('')}</ol>
+    ${warnHTML(al,notYet,fs)}`;
+  const T=[0,0,0,0,0];fs.forEach((f,k)=>{const n=NUT[f.id]||[0,0,0,0,0];n.forEach((v,j)=>T[j]+=v*B.grams[k]/100)});
+  const per=T.map(v=>v*PORTION[stage]/B.total), need=NEED[stage];
+  const r1=x=>x>=10?Math.round(x):Math.round(x*10)/10;
+  const bar=(lab,v,u,n)=>{const pc=Math.round(v/n*100);return `<div class="bar"><p><span>${lab}</span><b>${r1(v)} ${u} · ${pc}% of the day</b></p><span><i style="width:${Math.min(100,pc)}%"></i></span></div>`};
+  $('nut').innerHTML=`<h3>Nutrition per meal</h3><p class="sub" style="margin:0">One meal is about ${PORTION[stage]} ${unit}. Estimates from standard food tables.</p>
+    <div class="big3"><div><b>${Math.round(per[0])}</b><small>kcal</small></div><div><b>${r1(per[1])} g</b><small>protein</small></div><div><b>${r1(per[4])} mg</b><small>iron</small></div></div>
+    ${bar('Energy from solids',per[0],'kcal',need.kcal)}${bar('Protein',per[1],'g',need.prot)}${bar('Iron',per[4],'mg',need.iron)}
+    <p class="more">Fat ${r1(per[2])} g · Carbs ${r1(per[3])} g per meal.<br>Whole batch (${B.total} ${unit}): ${Math.round(T[0])} kcal, ${r1(T[1])} g protein, ${r1(T[4])} mg iron, ${r1(T[2])} g fat, ${r1(T[3])} g carbs.</p>`;
+}
+
+// Indonesian names for the export
+const ID_NAME={1:'Ubi jalar',2:'Wortel',3:'Brokoli',4:'Labu butternut',5:'Kacang polong',6:'Bayam',7:'Kembang kol',8:'Zukini',9:'Parsnip',10:'Buncis',11:'Kentang',12:'Labu kuning',13:'Bit',14:'Paprika',15:'Kale',16:'Asparagus',17:'Tomat',18:'Mentimun',19:'Jagung',20:'Jamur',
+21:'Alpukat',22:'Pisang',23:'Apel',24:'Pir',25:'Mangga',26:'Persik',27:'Pepaya',28:'Plum',29:'Blueberry',30:'Stroberi',31:'Kiwi',32:'Melon',33:'Aprikot',34:'Raspberry',35:'Semangka',36:'Ceri',37:'Nanas',38:'Jeruk',99:'Buah tin',
+39:'Sereal oat fortifikasi',40:'Oatmeal',41:'Nasi',42:'Roti',43:'Biji chia',44:'Pasta',45:'Quinoa',46:'Millet',47:'Buckwheat',48:'Barley',49:'Couscous',50:'Farro',51:'Biskuit gandum utuh',100:'Teff',
+52:'Ayam',53:'Daging sapi',54:'Daging domba',55:'Kalkun',56:'Salmon',57:'Ikan putih (kod)',58:'Telur',65:'Daging babi',66:'Sarden',67:'Hati ayam',71:'Halibut',72:'Makarel',75:'Udang',76:'Tuna',77:'Bebek',
+59:'Lentil merah',60:'Selai kacang',61:'Tahini',62:'Tahu',63:'Selai almond',64:'Selai kenari',68:'Kacang arab',69:'Kacang hitam',70:'Kacang polong kering',73:'Kacang merah',74:'Kacang lima',78:'Edamame',
+79:'Yogurt plain full cream',80:'Keju',81:'Kuning telur',82:'Telur orak-arik',83:'Mentega tawar',84:'Keju cottage',85:'Ricotta',86:'Paneer',
+87:'Minyak zaitun',88:'Kayu manis',89:'Bawang putih',90:'Kunyit',91:'Daun basil',92:'Jintan',93:'Daun dill',94:'Jahe',95:'Daun ketumbar',96:'Daun mint',97:'Pala',98:'Paprika bubuk'};
+const AN_ID={stove:'Kompor',ricecooker:'Rice cooker',steamer:'Kukusan',blender:'Blender',handblender:'Blender tangan',processor:'Food processor',oven:'Oven',microwave:'Microwave',pressure:'Panci presto',slow:'Slow cooker',airfryer:'Air fryer',sieve:'Saringan'};
+const SLOTS=[{k:'sarapan',en:'Breakfast',id:'Sarapan'},{k:'siang',en:'Lunch',id:'Makan siang'},{k:'malam',en:'Dinner',id:'Makan malam'},{k:'camilan',en:'Snack',id:'Camilan'}];
+// ---------- kitchen ----------
+const APPS=[{id:'stove',n:'Stove'},{id:'ricecooker',n:'Rice cooker'},{id:'steamer',n:'Steamer'},{id:'blender',n:'Blender'},{id:'handblender',n:'Hand blender'},{id:'processor',n:'Food processor'},
+  {id:'oven',n:'Oven'},{id:'microwave',n:'Microwave'},{id:'pressure',n:'Pressure cooker'},{id:'slow',n:'Slow cooker'},{id:'airfryer',n:'Air fryer'},{id:'sieve',n:'Sieve'}];
+const AN=Object.fromEntries(APPS.map(a=>[a.id,a.n]));
+let own=new Set(['stove','ricecooker','blender']),kitchenSet=false;
+const kGet=()=>{try{if(BR){const k=BR.get('kitchen3d');return k&&k.at?(Array.isArray(k.own)?k.own:[]):null}return JSON.parse(localStorage.getItem('babyos_kitchen3d')||'null')}catch(e){return null}};
+{const v=kGet();if(Array.isArray(v)){own=new Set(v);kitchenSet=true}}
+const saveOwn=()=>{kitchenSet=true;const a=[...own];try{if(BR)BR.set('kitchen3d',{own:a,at:Date.now()});else localStorage.setItem('babyos_kitchen3d',JSON.stringify(a))}catch(e){}};
+let onKitchenChange=()=>{};
+function kit(){
+  $('kitSum').textContent=own.size?APPS.filter(a=>own.has(a.id)).map(a=>a.n).join(', '):'Nothing ticked yet';
+  $('kchips').innerHTML=APPS.map(a=>`<button data-a="${a.id}" aria-pressed="${own.has(a.id)}">${own.has(a.id)?'✓ ':''}${esc(a.n)}</button>`).join('');
+}
+function toggleApp(a){own.has(a)?own.delete(a):own.add(a);saveOwn();kit();recipe();onKitchenChange(a)}
+$('kchips').onclick=e=>{const b=e.target.closest('[data-a]');if(b)toggleApp(b.dataset.a)};
+let openKitchen3D=()=>{},closeKitchen3D=()=>{};
+const sheet=$('ksheet');
+function openSheet(){sheet.classList.add('on');document.body.style.overflow='hidden';kit();openKitchen3D();setTimeout(()=>$('kdone').focus({preventScroll:true}),50)}
+function closeSheet(){sheet.classList.remove('on');document.body.style.overflow='';closeKitchen3D();saveOwn();$('kitEdit').focus({preventScroll:true})}
+$('kitEdit').onclick=openSheet;$('kdone').onclick=closeSheet;
+sheet.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+
+// how each kind of food gets cooked, best way first: [appliance, English, minutes, Indonesian]; 'any' needs no appliance
+const needsCook=f=>/steam|cook|boil|simmer|roast|bake|poach|toast/i.test(f.prep);
+function kind(f){
+  if(f.shape==='speck'||f.shape==='oil'||(f.shape==='leaf'&&f.group==='Herbs & Flavours'))return 'flavour';
+  if(f.id===43)return 'chia';if([66,76].includes(f.id))return 'can';if([58,81,82].includes(f.id))return 'egg';if(f.id===67)return 'liver';
+  if(f.group==='Grains & Carbs')return f.id===39?'cereal':f.id===49?'couscous':f.shape==='grain'?'grain':f.shape==='pasta'?'pasta':'bread';
+  if(f.group.startsWith('Protein')&&f.group.includes('Meat'))return f.shape==='flake'||f.id===75?'fish':'meat';
+  if(f.group.includes('Legumes'))return [60,61,63,64].includes(f.id)?'spread':f.id===62?'tofu':[59,70].includes(f.id)?'lentil':'beans';
+  if(f.group==='Dairy & Eggs')return f.id===86?'tofu':f.id===80?'cheese':'dairy';
+  if(!needsCook(f))return 'raw';
+  return f.group==='Fruits'?'fruit':'veg';
+}
+const COOKED=['grain','pasta','couscous','meat','liver','fish','egg','lentil','beans','tofu','veg','fruit'];
+const ROOT=[1,2,4,9,11,12,13];
+const TIPS={56:['Check carefully for bones.','Periksa duri dengan teliti.'],57:['Check carefully for bones.','Periksa duri dengan teliti.'],71:['Check carefully for bones.','Periksa duri dengan teliti.'],72:['Check carefully for bones.','Periksa duri dengan teliti.'],
+  45:['Rinse well first.','Cuci bersih terlebih dahulu.'],68:['Peel off the skins for the smoothest texture.','Kupas kulitnya agar teksturnya lebih halus.'],67:['Use only a little, about 1 tsp per meal.','Gunakan sedikit saja, sekitar 1 sdt per makan.'],75:['Chop very finely.','Cincang sangat halus.']};
+const RAW_ID={21:'Ambil daging alpukat yang matang, lalu haluskan.',22:'Kupas pisang matang, lalu haluskan.',25:'Kupas dan potong mangga matang.',27:'Kupas, buang biji, lalu haluskan.',26:'Kupas dan potong persik matang.',29:'Cuci, lalu pencet sampai pecah.',30:'Cuci, buang daun, lalu haluskan.',31:'Kupas dan potong kecil.',32:'Kupas, buang biji, potong kecil.',34:'Cuci, lalu haluskan.',35:'Buang biji, potong kecil.',36:'Buang biji, belah dua.',37:'Kupas dan potong kecil.',38:'Kupas, buang selaput dan biji.',99:'Potong menjadi empat.',17:'Cuci dan potong kecil.',18:'Kupas dan potong batang.',14:'Cuci dan potong memanjang.'};
+function ways(f,st){
+  const k=kind(f),big=st===2,w=big?'twice':'4 times',wi=big?'2 kali':'4 kali',t=+((f.prep.match(/(\d+)(?:–\d+)?\s*min/)||[])[1]||12);
+  const R={
+    grain:[['ricecooker',`Rinse, then cook with ${w} the water${big?'':' on porridge or congee mode'}, about 40 min.`,40,`Cuci beras, masak dengan air ${wi} lipat${big?'':' dengan mode bubur'}, sekitar 40 menit.`],
+      ['pressure',`Pressure cook with ${w} the water for 15 min, then let the pressure drop on its own.`,25,`Masak dengan air ${wi} lipat selama 15 menit, tunggu tekanan turun sendiri.`],
+      ['stove',`Simmer with ${w} the water on low, stirring now and then, 25 to 30 min until very soft.`,30,`Rebus dengan air ${wi} lipat di api kecil sambil sesekali diaduk, 25 sampai 30 menit hingga sangat lunak.`],
+      ['slow',`Cook with ${w} the water on low for 3 to 4 hours.`,210,`Masak dengan air ${wi} lipat di suhu rendah selama 3 sampai 4 jam.`],
+      ['microwave',`Cook covered with ${w} the water on medium in 3-minute bursts, stirring, about 12 min.`,12,`Masak tertutup dengan air ${wi} lipat, daya sedang, per 3 menit sambil diaduk, total sekitar 12 menit.`]],
+    cereal:[['any','Stir into warm breast milk, formula or cooled boiled water until smooth.',2,'Aduk dengan ASI, susu formula, atau air matang hangat sampai halus.']],
+    couscous:[['stove','Pour over just-boiled water, cover for 5 min, then fluff.',6,'Siram dengan air mendidih, tutup 5 menit, lalu urai dengan garpu.'],['microwave','Cover with water, cook 2 min, then rest 5 min and fluff.',7,'Beri air, masak 2 menit, diamkan 5 menit, lalu urai.']],
+    pasta:[['stove','Boil until very soft, 2 min longer than the pack says.',12,'Rebus sampai sangat lunak, 2 menit lebih lama dari petunjuk kemasan.'],['ricecooker','Cook in plenty of water for about 20 min.',20,'Masak dengan banyak air sekitar 20 menit.'],['pressure','Pressure cook in water for 4 min.',8,'Masak dengan air selama 4 menit.'],['microwave','Cover with boiling water in a bowl and cook 8 to 10 min, stirring halfway.',10,'Rendam dengan air mendidih di mangkuk, masak 8 sampai 10 menit, aduk di tengah waktu.']],
+    bread:[['oven','Toast at 180°C for 5 min, then cut into fingers.',5,'Panggang di 180°C selama 5 menit, lalu potong memanjang.'],['airfryer','Toast at 180°C for 3 min, then cut into fingers.',3,'Panggang di 180°C selama 3 menit, lalu potong memanjang.'],['stove','Toast in a dry pan 1 to 2 min a side.',4,'Panggang di wajan tanpa minyak 1 sampai 2 menit tiap sisi.'],['any','Serve soft bread cut into fingers.',1,'Sajikan roti lembut yang dipotong memanjang.']],
+    meat:[['pressure','Cut into cubes and pressure cook in a little water for 20 min until it falls apart.',25,'Potong dadu, masak dengan sedikit air selama 20 menit sampai sangat empuk.'],
+      ['stove','Simmer covered in water on low for 35 to 45 min until very tender.',40,'Rebus tertutup di api kecil selama 35 sampai 45 menit sampai matang sempurna dan empuk.'],
+      ['slow','Cook in a little water on low for 4 to 6 hours.',300,'Masak dengan sedikit air di suhu rendah selama 4 sampai 6 jam.'],
+      ['oven','Bake covered with a splash of water at 170°C for 40 min.',40,'Panggang tertutup dengan sedikit air di 170°C selama 40 menit.'],
+      ['steamer','Mince first, then steam 15 to 20 min until cooked through.',20,'Cincang dulu, lalu kukus 15 sampai 20 menit sampai matang sempurna.'],
+      ['microwave','Mince first, then cook covered in 1-minute bursts, stirring, until no pink remains (about 5 min).',6,'Cincang dulu, masak tertutup per 1 menit sambil diaduk sampai tidak ada bagian merah (sekitar 5 menit).'],
+      ...(big?[['airfryer','Cut small and air fry at 180°C for 10 to 12 min, turning once.',12,'Potong kecil, masak di 180°C selama 10 sampai 12 menit, balik sekali.']]:[])],
+    liver:[['stove','Simmer gently 8 to 10 min until no pink remains.',10,'Rebus perlahan 8 sampai 10 menit sampai tidak ada bagian merah.'],['steamer','Steam 10 min until cooked through.',10,'Kukus 10 menit sampai matang sempurna.'],['pressure','Pressure cook 5 min.',8,'Masak 5 menit.'],['microwave','Cook covered 2 to 3 min until cooked through.',3,'Masak tertutup 2 sampai 3 menit sampai matang sempurna.']],
+    fish:[['steamer','Steam 8 to 10 min until it flakes.',10,'Kukus 8 sampai 10 menit sampai mudah disuwir.'],['stove','Poach in simmering water 8 to 10 min.',10,'Rebus di air yang hampir mendidih 8 sampai 10 menit.'],['oven','Wrap in foil and bake at 180°C for 12 to 15 min.',15,'Bungkus dengan aluminium foil, panggang di 180°C selama 12 sampai 15 menit.'],['microwave','Cook covered 3 to 4 min until it flakes.',4,'Masak tertutup 3 sampai 4 menit sampai mudah disuwir.'],['pressure','Pressure cook 3 min.',8,'Masak 3 menit.'],...(big?[['airfryer','Air fry at 180°C for 8 to 10 min.',10,'Masak di 180°C selama 8 sampai 10 menit.']]:[])],
+    can:[['any','Drain, rinse lightly and mash. Choose tins in water with no added salt.',2,'Tiriskan, bilas sebentar, lalu haluskan. Pilih kalengan dalam air tanpa tambahan garam.']],
+    egg:f.id===82?[['stove','Scramble on low until fully set, with no runny bits.',5,'Orak-arik di api kecil sampai matang sempurna, tidak ada bagian yang basah.'],['microwave','Whisk, then cook in 20-second bursts, stirring, until fully set.',2,'Kocok, masak per 20 detik sambil diaduk sampai matang sempurna.']]
+      :[['stove','Hard-boil 10 to 12 min, cool in cold water and peel.',12,'Rebus 10 sampai 12 menit sampai matang sempurna, rendam air dingin, lalu kupas.'],['steamer','Steam whole 12 to 14 min so the yolk is fully set.',14,'Kukus utuh 12 sampai 14 menit sampai kuning telur matang sempurna.'],['ricecooker','Steam on top of the rice for the last 14 min.',14,'Kukus di atas nasi pada 14 menit terakhir.'],['airfryer','Air fry whole at 130°C for 15 min, then cool in cold water.',15,'Masak utuh di 130°C selama 15 menit, lalu rendam air dingin.']],
+    lentil:[['pressure','Rinse, then pressure cook with 3 times the water for 8 min.',15,'Cuci, masak dengan air 3 kali lipat selama 8 menit.'],['stove','Rinse, then simmer with 3 times the water for 20 min until it melts.',20,'Cuci, rebus dengan air 3 kali lipat selama 20 menit sampai hancur.'],['ricecooker','Cook with 3 times the water for about 30 min.',30,'Masak dengan air 3 kali lipat sekitar 30 menit.'],['slow','Cook on low for 3 hours.',180,'Masak di suhu rendah selama 3 jam.'],['microwave','Cook covered with 3 times the water, 12 to 15 min, stirring.',15,'Masak tertutup dengan air 3 kali lipat, 12 sampai 15 menit, sambil diaduk.']],
+    beans:[['stove','Warm rinsed, no-salt tinned beans in a pan for 5 min.',5,'Hangatkan kacang kalengan tanpa garam yang sudah dibilas, 5 menit.'],['microwave','Warm rinsed, no-salt tinned beans for 1 to 2 min.',2,'Hangatkan kacang kalengan tanpa garam yang sudah dibilas, 1 sampai 2 menit.'],['pressure','Or cook soaked dry beans for 25 min.',35,'Atau masak kacang kering yang sudah direndam selama 25 menit.']],
+    tofu:[['steamer','Steam 5 min.',5,'Kukus 5 menit.'],['stove','Simmer in water 5 min.',5,'Rebus 5 menit.'],['microwave','Cook covered 1 min.',1,'Masak tertutup 1 menit.'],['ricecooker','Steam on top of the rice for the last 5 min.',5,'Kukus di atas nasi pada 5 menit terakhir.']],
+    spread:[['any','Thin with warm water or breast milk to a runny paste.',1,'Encerkan dengan air hangat atau ASI sampai cair.']],
+    chia:[['any','Soak in the yogurt, milk or water for 15 min until soft.',15,'Rendam dalam yogurt, susu, atau air selama 15 menit sampai lembut.']],
+    dairy:[['any','Ready to use. Choose plain, full-fat and pasteurised.',0,'Siap pakai. Pilih yang plain, full cream, dan pasteurisasi.']],
+    cheese:[['any','Grate finely.',1,'Parut halus.']],
+    veg:[['steamer',`Steam ${t} min until very soft.`,t,`Kukus ${t} menit sampai sangat lunak.`],['stove',`Boil in a little water ${t} min until very soft.`,t,`Rebus dengan sedikit air ${t} menit sampai sangat lunak.`],['ricecooker',`Steam on top of the rice for the last ${t} min.`,t,`Kukus di atas nasi pada ${t} menit terakhir.`],['pressure','Pressure cook 3 to 4 min.',8,'Masak 3 sampai 4 menit.'],['microwave','Cook covered with 2 tbsp water, 4 to 6 min.',6,'Masak tertutup dengan 2 sdm air, 4 sampai 6 menit.'],...(ROOT.includes(f.id)?[['oven','Roast at 200°C for 25 to 35 min until soft.',30,'Panggang di 200°C selama 25 sampai 35 menit sampai lunak.']]:[]),...(ROOT.includes(f.id)&&big?[['airfryer','Air fry cubes at 180°C for 15 min.',15,'Masak potongan dadu di 180°C selama 15 menit.']]:[])],
+    fruit:[['steamer','Steam 8 to 10 min until soft.',10,'Kukus 8 sampai 10 menit sampai lunak.'],['stove','Simmer in a little water 8 to 10 min.',10,'Rebus dengan sedikit air 8 sampai 10 menit.'],['microwave','Cook covered 2 to 3 min.',3,'Masak tertutup 2 sampai 3 menit.'],...([23,24].includes(f.id)?[['oven','Bake at 180°C for 20 min.',20,'Panggang di 180°C selama 20 menit.']]:[])],
+    raw:[['any',firstSentence(f.prep),2,RAW_ID[f.id]||'Cuci, kupas bila perlu, lalu potong atau haluskan.']],
+  }[k];
+  return {k,list:R||[]};
+}
+function howTo(f,st=stage){const {k,list}=ways(f,st);const pick=list.find(r=>r[0]==='any'||own.has(r[0]));
+  if(!pick)return {k,app:null,text:'Needs cooking, but nothing you ticked can cook it. Tick a stove, steamer or microwave.',idText:'Perlu dimasak, tapi tidak ada alat yang dipilih untuk memasaknya.',min:0};
+  return {k,app:pick[0],text:pick[1]+(TIPS[f.id]?' '+TIPS[f.id][0]:''),idText:pick[3]+(TIPS[f.id]?' '+TIPS[f.id][1]:''),min:pick[2]}}
+const BLEND=['blender','handblender','processor'];
+function textureStep(st=stage){const b=BLEND.find(x=>own.has(x));
+  if(st===0)return b?`<strong>Texture for 6–8 months</strong> <span class="tool">${AN[b]}</span>: blend everything with a little liquid until smooth and thick enough to stay on a tilted spoon.`
+    :own.has('sieve')?'<strong>Texture for 6–8 months</strong> <span class="tool">Sieve</span>: mash well with a fork, then press through the sieve with the back of a spoon so it is smooth.'
+    :'<strong>Texture for 6–8 months:</strong> mash very well with a fork until there are no lumps. A blender or sieve makes this smoother.';
+  if(st===1)return '<strong>Texture for 9–11 months:</strong> mash with a fork, leaving soft lumps.'+(b?` Or pulse 2 to 3 times in the <span class="tool">${AN[b]}</span>.`:'')+' Keep a few soft pieces aside to pick up.';
+  return '<strong>Texture for 12–23 months:</strong> chop into bite-size pieces and serve each food separately, so they can feed themselves.'}
+function textureStepID(st){const b=BLEND.find(x=>own.has(x));
+  if(st===0)return b?`Haluskan semua bahan dengan ${AN_ID[b].toLowerCase()} bersama sedikit cairan sampai halus dan cukup kental, tidak jatuh dari sendok yang dimiringkan.`
+    :own.has('sieve')?'Haluskan dengan garpu, lalu saring memakai punggung sendok sampai halus.':'Haluskan dengan garpu sampai tidak ada gumpalan.';
+  if(st===1)return 'Lumatkan dengan garpu, sisakan gumpalan lembut.'+(b?` Atau haluskan sebentar dengan ${AN_ID[b].toLowerCase()}, 2 sampai 3 kali tekan.`:'')+' Sisihkan beberapa potongan lembut untuk digenggam.';
+  return 'Potong seukuran gigitan dan sajikan terpisah agar bisa makan sendiri.'}
+
+// ---------- picker ----------
+function tray(){
+  $('tray').innerHTML=picked.length?picked.map(i=>{const f=F[i];return `<span class="tag"><i style="background:${f.c}"></i>${esc(f.name)}${f.from>[8,11,23][stage]?`<em>${f.from} mo+</em>`:''}<button data-x="${i}" aria-label="Remove ${esc(f.name)}">×</button></span>`}).join(''):'<p class="empty">Nothing in the bowl yet.</p>';
+}
+function list(){
+  const ql=q.trim().toLowerCase();
+  const rows=RAW.map(r=>F[r[0]]).filter(f=>(group==='All'||f.group===group)&&(!ql||f.name.toLowerCase().includes(ql)));
+  $('list').innerHTML=rows.length?rows.map(f=>{const on=picked.includes(f.id);return `<button class="row" data-f="${f.id}" aria-pressed="${on}"><i style="background:${f.c}"></i><span><b>${esc(f.name)}</b>${badge(f)}<small>From ${f.from} months · ${esc(f.tex)}</small></span><span class="add">${on?'✓ Added':'+ Add'}</span></button>`}).join(''):'<p class="empty">No food matches that.</p>';
+}
+$('cats').innerHTML=['All',...GROUPS].map(g=>`<button data-g="${esc(g)}" aria-pressed="${g==='All'}">${esc(SHORT[g]||g)}</button>`).join('');
+$('cats').onclick=e=>{const b=e.target.closest('button');if(!b)return;group=b.dataset.g;document.querySelectorAll('#cats button').forEach(x=>x.setAttribute('aria-pressed',x===b));list()};
+$('q').oninput=e=>{q=e.target.value;list()};
+$('list').onclick=e=>{const b=e.target.closest('.row');if(!b)return;const id=+b.dataset.f;
+  if(picked.includes(id))picked=picked.filter(x=>x!==id);
+  else{if(picked.length>=6)return toast('Up to 6 foods in one dish');picked.push(id)}
+  refresh()};
+$('tray').onclick=e=>{const b=e.target.closest('[data-x]');if(!b)return;picked=picked.filter(x=>x!==+b.dataset.x);refresh()};
+
+// ---------- ideas ----------
+const ideaScore=r=>r.ids.reduce((a,i)=>{const t=stOf(i);return a+(t.reaction?-6:0)+(t.loved?2:0)+(t.liked?1:0)+(t.tried?0.5:0)},0);
+if(BR)IDEAS.sort((a,b)=>ideaScore(b)-ideaScore(a));
+const ideaTag=r=>{if(!BR)return '';const lv=r.ids.filter(i=>stOf(i).loved).map(i=>F[i].name),rx=r.ids.filter(i=>stOf(i).reaction).map(i=>F[i].name),nw=r.ids.filter(i=>!stOf(i).tried).length;
+  return `<p class="itag">${rx.length?'Reacted before: '+esc(rx.join(', ')):lv.length?'Baby loved '+esc(lv.join(', ')):nw?nw+' new food'+(nw>1?'s':''):'All tried before'}</p>`};
+$('ideas').innerHTML=IDEAS.map((r,k)=>`<div class="idea"><div class="dots">${r.ids.map(i=>`<i style="background:${F[i].c}"></i>`).join('')}</div><h3>${esc(r.n)}</h3>${ideaTag(r)}<p>${esc(r.why)}</p><p><strong>Tip:</strong> ${esc(r.tip)}</p><button class="use" data-k="${k}">Put it in the bowl</button></div>`).join('');
+$('ideas').onclick=e=>{const b=e.target.closest('.use');if(!b)return;picked=IDEAS[+b.dataset.k].ids.slice();refresh();$('stage').scrollIntoView({behavior:'smooth',block:'center'});toast(IDEAS[+b.dataset.k].n)};
+const step=d=>{const el=$('ideas'),w=el.querySelector('.idea').offsetWidth+10;el.scrollBy({left:d*w,behavior:'smooth'})};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+
+const PRE=[[125,250,375,500],[125,250,375,500],[200,400,600,800]];
+let preKey='';
+function batchUI(){const B=batchInfo();const el=$('bsize');if(document.activeElement!==el)el.value=B.total;
+  const key=stage+unit;if(key!==preKey){preKey=key;$('presets').innerHTML=PRE[stage].map(v=>`<button data-v="${v}">${v} ${unit}</button>`).join('')+`<button data-v="auto">Suggested: 3 meals</button>`}
+  $('presets').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==='auto'?batch===null:batch===+b.dataset.v));
+  const p=B.total/PORTION[stage];$('bnote').innerHTML=`Makes <b>${p<1.5?'1 meal':'about '+Math.round(p)+' meals'}</b> of ${PORTION[stage]} ${unit}${unit==='ml'?'. For soft food, 1 ml is about 1 g.':'.'}`}
+const setBatch=v=>{batch=v===null?null:Math.max(25,Math.min(3000,Math.round(v)));recipe();batchUI()};
+$('bsize').addEventListener('input',e=>{const v=parseFloat(e.target.value);if(v>=25)setBatch(v)});
+$('bsize').addEventListener('change',()=>batchUI());
+$('bminus').onclick=()=>setBatch(batchInfo().total-25);$('bplus').onclick=()=>setBatch(batchInfo().total+25);
+$('presets').onclick=e=>{const b=e.target.closest('button');if(!b)return;setBatch(b.dataset.v==='auto'?null:+b.dataset.v)};
+document.querySelectorAll('.unit button').forEach(b=>b.onclick=()=>{unit=b.dataset.u;document.querySelectorAll('.unit button').forEach(x=>x.setAttribute('aria-pressed',x===b));recipe();batchUI()});
+let redraw=()=>{};
+function refresh(){tray();list();recipe();batchUI();redraw()}
+function setStage(s){stage=s;batch=null;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',+b.dataset.s===s));
+  const S=STAGES[s];$('texName').innerHTML='<i></i>'+S.name;$('fTex').textContent=S.tex;$('fAmt').textContent=S.amt;$('fFreq').textContent=S.freq;refresh()}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>setStage(+b.dataset.s));
+
+let auto=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const setSpin=v=>{auto=v;$('spin').setAttribute('aria-pressed',v);$('spin').textContent=v?'⟳ Rotate':'⟳ Paused'};setSpin(auto);
+$('spin').onclick=()=>setSpin(!auto);
+
+// ---------- 3D ----------
+if(!window.THREE){$('load').textContent='3D could not load. Check your connection.'}
+else{
+const host=$('stage');
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
+R.setPixelRatio(Math.min(devicePixelRatio||1,2));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;R.outputEncoding=THREE.sRGBEncoding;
+host.prepend(R.domElement);$('load').remove();
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(30,1,0.1,100);cam.position.set(0,6.3,8.3);cam.lookAt(0,0.2,0);
+scene.add(new THREE.HemisphereLight(0xfff3ea,0xb08a7c,0.55));
+const sun=new THREE.DirectionalLight(0xfff8f2,0.7);sun.position.set(2.5,7,4);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:1,far:20});sun.shadow.bias=-0.0008;sun.shadow.radius=5;scene.add(sun);
+const fill=new THREE.DirectionalLight(0xffe6dc,0.18);fill.position.set(-4,3,-2);scene.add(fill);
+const col=h=>new THREE.Color(h).convertSRGBToLinear();
+const M=(h,r=0.85)=>new THREE.MeshStandardMaterial({color:col(h),roughness:r,metalness:0});
+const mesh=(g,m,cast=true)=>{const o=new THREE.Mesh(g,m);o.castShadow=cast;o.receiveShadow=true;return o};
+let seed=1;const rnd=(a,b)=>{seed=(seed*16807)%2147483647;return a+(seed/2147483647)*(b-a)};
+function rr(w,h,r){const s=new THREE.Shape(),x=-w/2,y=-h/2;s.moveTo(x+r,y);s.lineTo(x+w-r,y);s.quadraticCurveTo(x+w,y,x+w,y+r);s.lineTo(x+w,y+h-r);s.quadraticCurveTo(x+w,y+h,x+w-r,y+h);s.lineTo(x+r,y+h);s.quadraticCurveTo(x,y+h,x,y+h-r);s.lineTo(x,y+r);s.quadraticCurveTo(x,y,x+r,y);return s}
+function slab(shape,depth,bev,h){const g=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:true,bevelThickness:bev,bevelSize:bev,bevelSegments:5,curveSegments:20});g.rotateX(-Math.PI/2);return mesh(g,M(h))}
+function bumpy(g,amt){const p=g.attributes.position;for(let i=0;i<p.count;i++){const y=p.getY(i);if(y>0.02)p.setY(i,y+Math.sin(p.getX(i)*9)*Math.cos(p.getZ(i)*8)*amt)}g.computeVertexNormals();return g}
+const W={grain:2.2,chunk:1.2,coin:1.2,floret:1,ball:1,leaf:0.6,strip:0.9,cube:0.8,flake:0.9,egg:1,dollop:1,shred:0.6,pasta:1.4,toast:1,speck:0.06,oil:0};
+function blend(fs,lift){const c=new THREE.Color(0,0,0);let w=0;fs.forEach(f=>{const k=W[f.shape]??1;const x=col(f.c);c.r+=x.r*k;c.g+=x.g*k;c.b+=x.b*k;w+=k});const out=w?c.multiplyScalar(1/w):col('#E8DCC8');return lift?out.lerp(col('#F1E6D3'),lift):out}
+
+// one piece of food, sized s
+function piece(f,s){const c=col(f.c),mt=new THREE.MeshStandardMaterial({color:c,roughness:0.75});let m;
+  switch(f.shape){
+    case 'cube':m=mesh(new THREE.BoxGeometry(0.24*s,0.17*s,0.2*s),mt);break;
+    case 'flake':m=mesh(new THREE.IcosahedronGeometry(0.15*s,1),mt);m.scale.set(1.4,0.4,0.9);break;
+    case 'shred':m=mesh(new THREE.BoxGeometry(0.04*s,0.03*s,0.28*s),mt);break;
+    case 'ball':m=mesh(new THREE.SphereGeometry(0.085*s,14,10),mt);break;
+    case 'coin':m=mesh(new THREE.CylinderGeometry(0.14*s,0.14*s,0.07*s,20),mt);break;
+    case 'leaf':m=mesh(new THREE.SphereGeometry(0.16*s,14,10),mt);m.scale.set(1.2,0.22,0.8);break;
+    case 'strip':m=mesh(new THREE.CylinderGeometry(0.05*s,0.05*s,0.42*s,10),mt);m.rotation.z=Math.PI/2;break;
+    case 'egg':m=mesh(new THREE.IcosahedronGeometry(0.13*s,1),mt);break;
+    case 'dollop':m=mesh(new THREE.SphereGeometry(0.22*s,20,14,0,Math.PI*2,0,Math.PI/2),mt);m.scale.set(1,0.7,1);break;
+    case 'pasta':m=mesh(new THREE.TorusGeometry(0.09*s,0.04*s,8,16),mt);break;
+    case 'toast':m=slab(rr(0.5*s,0.22*s,0.06*s),0.08*s,0.03*s,f.c);break;
+    case 'floret':{m=new THREE.Group();const st=mesh(new THREE.CylinderGeometry(0.035*s,0.05*s,0.16*s,8),M('#9CC36E'));st.position.y=0.06*s;m.add(st);
+      for(let i=0;i<5;i++){const b=mesh(new THREE.SphereGeometry(0.07*s,10,8),mt);const a=i*1.26;b.position.set(Math.cos(a)*0.06*s,0.17*s+(i===0?0.03*s:0),Math.sin(a)*0.06*s);m.add(b)}break}
+    case 'speck':case 'oil':m=mesh(new THREE.SphereGeometry(0.03*s,8,6),mt,false);m.scale.y=0.4;break;
+    default:m=mesh(new THREE.IcosahedronGeometry(0.12*s,0),mt);
+  }
+  return m}
+
+const world=new THREE.Group();scene.add(world);
+// high-chair tray with a raised rim and a cup holder
+const TRAY='#D5DBFF';
+{const t=new THREE.Group();const outer=rr(6.0,4.1,1.1),ring=rr(6.0,4.1,1.1);ring.holes.push(rr(5.65,3.75,0.95));
+  const base=slab(outer,0.06,0.05,TRAY);base.castShadow=false;const rim=slab(ring,0.18,0.05,TRAY);rim.castShadow=false;
+  const cup=mesh(new THREE.TorusGeometry(0.42,0.07,12,40),M(TRAY));cup.rotation.x=Math.PI/2;cup.position.set(-2.3,0.12,-1.32);
+  const well=mesh(new THREE.CircleGeometry(0.4,40),M('#C3CAF7'),false);well.rotation.x=-Math.PI/2;well.position.set(-2.3,0.075,-1.32);
+  t.add(base,rim,cup,well);t.position.y=-0.1;world.add(t)}
+function spoon(h){const s=new THREE.Group();const head=mesh(new THREE.SphereGeometry(0.32,32,16,0,Math.PI*2,0,Math.PI/2),M(h));head.scale.set(1,0.35,1.35);head.rotation.x=Math.PI;head.position.y=0.11;
+  const handle=slab(rr(0.2,1.7,0.1),0.05,0.04,h);handle.position.set(0,0.02,1.25);s.add(head,handle);return s}
+const LINE='#2B2350';
+// Hoot's face, looking along +z
+function face(sc){const f=new THREE.Group();
+  [-1,1].forEach(sd=>{const eye=mesh(new THREE.CylinderGeometry(0.2*sc,0.2*sc,0.04,28),M('#FFFFFF',0.6),false);eye.rotation.x=Math.PI/2;eye.position.set(sd*0.27*sc,0,0);f.add(eye);
+    const lid=mesh(new THREE.TorusGeometry(0.1*sc,0.025*sc,8,20,Math.PI),M(LINE,0.6),false);lid.position.set(sd*0.27*sc,-0.02*sc,0.03);f.add(lid);
+    const ch=mesh(new THREE.CircleGeometry(0.06*sc,16),M('#FFB3D1'),false);ch.position.set(sd*0.47*sc,-0.2*sc,0.02);f.add(ch)});
+  const beak=mesh(new THREE.ConeGeometry(0.07*sc,0.14*sc,3),M('#FF8A6B'),false);beak.rotation.x=Math.PI;beak.position.set(0,-0.17*sc,0.04);f.add(beak);
+  return f}
+function bowl(){const g=new THREE.Group();
+  const p=[[0,0],[0.72,0],[0.78,0.05],[0.86,0.12],[1.12,0.32],[1.34,0.6],[1.48,0.9],[1.53,0.98],[1.5,1.03],[1.42,1.01],[1.3,0.8],[1.08,0.45],[0.8,0.26],[0,0.22]].map(a=>new THREE.Vector2(a[0],a[1]));
+  const b=mesh(new THREE.LatheGeometry(p,72),M('#8FD3FF',0.8));b.material.side=THREE.DoubleSide;g.add(b);
+  // owl ears on the rim, above the face
+  [-1,1].forEach(sd=>{const a=Math.PI/2+sd*0.42,ear=mesh(new THREE.ConeGeometry(0.17,0.34,24),M('#8FD3FF',0.8));ear.position.set(Math.cos(a)*1.47,1.13,Math.sin(a)*1.47);ear.rotation.set(0.35,0,-sd*0.25);g.add(ear)});
+  // Hoot's face painted on the front wall: a strip that follows the wall's curve, with the face as its picture
+  const cv=document.createElement('canvas');cv.width=640;cv.height=256;const x=cv.getContext('2d');
+  x.lineCap='round';x.lineWidth=14;x.strokeStyle='#2B2350';
+  x.lineWidth=18;
+  [-1,1].forEach(sd=>{const cx=320+sd*120,cy=112;x.fillStyle='#FFFFFF';x.beginPath();x.arc(cx,cy,78,0,7);x.fill();
+    x.beginPath();x.arc(cx,cy+22,38,Math.PI*1.12,Math.PI*1.88);x.stroke();
+    x.fillStyle='#FFB3D1';x.beginPath();x.arc(320+sd*228,190,26,0,7);x.fill()});
+  x.fillStyle='#FF8A6B';x.beginPath();x.moveTo(288,176);x.lineTo(352,176);x.lineTo(320,228);x.closePath();x.fill();
+  const tex=new THREE.CanvasTexture(cv);tex.encoding=THREE.sRGBEncoding;tex.anisotropy=4;
+  // same profile as the bowl's outer wall, a hair outside it
+  const wall=[[1.135,0.33],[1.36,0.6],[1.5,0.9]].map(q=>new THREE.Vector2(q[0],q[1]));
+  const strip=new THREE.Mesh(new THREE.LatheGeometry(wall,48,-0.5,1.0),new THREE.MeshStandardMaterial({map:tex,emissive:0xffffff,emissiveMap:tex,emissiveIntensity:0.35,transparent:true,roughness:0.7,side:THREE.DoubleSide,depthWrite:false}));
+  g.add(strip);
+  return g}
+// owl-shaped plate outline: a circle with two pointed ears at the back
+function owlShape(R,earK){const s=new THREE.Shape(),n=160;for(let i=0;i<=n;i++){const t=i/n*Math.PI*2;let r=R;
+    [Math.PI/2-0.62,Math.PI/2+0.62].forEach(e=>{const d=Math.abs(Math.atan2(Math.sin(t-e),Math.cos(t-e)));if(d<0.3)r+=R*earK*(1-d/0.3)});
+    const x=Math.cos(t)*r*1.12,y=Math.sin(t)*r;i?s.lineTo(x,y):s.moveTo(x,y)}return s}
+function porridge(color,bump,shiny){const geo=new THREE.SphereGeometry(1.2,56,14,0,Math.PI*2,0,Math.PI/2);bumpy(geo,bump);const m=mesh(geo,new THREE.MeshStandardMaterial({color,roughness:shiny?0.45:0.65}),false);m.scale.y=0.16;m.position.y=0.74;return m}
+// sit a piece on the curved porridge top (a dome 0.19 high over radius 1.2)
+const onSurface=(m,d,a,lift)=>{m.position.set(Math.cos(a)*d,0.74+0.19*Math.sqrt(Math.max(0,1-(d/1.2)**2))+(lift||0),Math.sin(a)*d);m.rotation.y=rnd(0,6.28);return m};
+
+function build(){
+  seed=7;const g=new THREE.Group(),fs=picked.map(i=>F[i]);
+  const shiny=fs.some(f=>f.shape==='oil'),specks=fs.filter(f=>f.shape==='speck'),solid=fs.filter(f=>!['speck','oil'].includes(f.shape));
+  if(stage<2){
+    g.add(bowl());
+    if(stage===0){
+      g.add(porridge(blend(fs),0.006,shiny));
+      solid.concat(specks).forEach(f=>{const c=col(f.c).lerp(blend(fs),f.shape==='speck'?0.2:0.5);for(let i=0;i<5;i++){const m=mesh(new THREE.SphereGeometry(rnd(0.03,0.05),10,8),new THREE.MeshStandardMaterial({color:c,roughness:0.7}),false);m.scale.y=0.4;onSurface(m,rnd(0.1,0.9),rnd(0,6.28),0.005);g.add(m)}});
+    }else{
+      g.add(porridge(blend(solid,0.3),0.03,shiny));
+      solid.filter(f=>f.shape!=='grain').forEach(f=>{const n=f.shape==='dollop'?2:f.shape==='leaf'?8:10;for(let i=0;i<n;i++){const m=piece(f,f.shape==='dollop'?0.9:0.78);onSurface(m,Math.sqrt(rnd(0,1))*0.92,rnd(0,6.28),0.01);g.add(m)}});
+      specks.forEach(f=>{for(let i=0;i<14;i++){const m=piece(f,1);onSurface(m,Math.sqrt(rnd(0,1))*0.95,rnd(0,6.28),0.01);g.add(m)}});
+    }
+  }else{
+    // owl plate: two eye wells (protein, veg) and a belly (grains)
+    const PL='#86DDB9',pl=new THREE.Group(),rim=owlShape(1.62,0.5),hole=owlShape(1.48,0.45);rim.holes.push(new THREE.Path(hole.getPoints()));
+    pl.add(slab(owlShape(1.62,0.5),0.12,0.06,PL),slab(rim,0.22,0.05,PL));
+    [-1,1].forEach(sd=>{const w=mesh(new THREE.TorusGeometry(0.5,0.06,10,40),M(PL));w.rotation.x=Math.PI/2;w.position.set(sd*0.62,0.2,-0.42);pl.add(w)});
+    const beak=mesh(new THREE.ConeGeometry(0.12,0.24,3),M('#FF8A6B'));beak.rotation.x=Math.PI/2;beak.position.set(0,0.22,0.12);pl.add(beak);
+    g.add(pl);
+    const grains=solid.filter(isGrain),prot=solid.filter(f=>/Protein|Dairy/.test(f.group)),veg=solid.filter(f=>!grains.includes(f)&&!prot.includes(f));
+    const put=(arr,Z,per)=>arr.forEach((f,k)=>{const n=Math.max(2,Math.round(per/arr.length));for(let i=0;i<n;i++){const m=piece(f,1.15);const dx=arr.length>1?((k+0.5)/arr.length-0.5)*2*Z.w:0;m.position.set(Z.x+dx+rnd(-1,1)*Z.w/Math.max(1,arr.length)*0.8,0.24+(i%3)*0.03,Z.z+rnd(-1,1)*Z.d);m.rotation.y=rnd(0,6.28);g.add(m)}});
+    const BELLY={x:0,z:0.75,w:0.75,d:0.3},EL={x:-0.62,z:-0.42,w:0.26,d:0.26},ER={x:0.62,z:-0.42,w:0.26,d:0.26};
+    const mound=grains.find(f=>f.shape==='grain');
+    if(mound){const m=mesh(bumpy(new THREE.SphereGeometry(0.62,40,20,0,Math.PI*2,0,Math.PI/2),0.04),M(mound.c,0.8));m.scale.set(1.5,0.7,0.75);m.position.set(0,0.16,0.78);g.add(m);
+      for(let i=0;i<50;i++){const a=rnd(0,6.28),u=Math.sqrt(rnd(0,1))*0.95,gr=mesh(new THREE.SphereGeometry(0.04,8,6),M(new THREE.Color(mound.c).offsetHSL(0,0,0.05).getStyle(),0.7),false);gr.scale.set(0.6,0.6,1.6);gr.position.set(Math.cos(a)*u*0.93,0.16+Math.sqrt(Math.max(0,1-u*u))*0.43,0.78+Math.sin(a)*u*0.47);gr.rotation.set(rnd(0,3),rnd(0,3),rnd(0,3));g.add(gr)}}
+    const loose=grains.filter(f=>f.shape!=='grain');
+    const both=(arr,n)=>{put(arr,EL,n);put(arr,ER,n)};
+    const groupsHere=[mound||loose.length?'g':null,prot.length?'p':null,veg.length?'v':null].filter(Boolean);
+    if(mound)put(loose,{x:0,z:1.18,w:0.6,d:0.06},4);
+    if(groupsHere.length===3){if(!mound)put(loose,BELLY,12);put(prot,EL,7);put(veg,ER,7)}
+    else if(groupsHere.length===2){const [a,b]=groupsHere,arr={g:loose,p:prot,v:veg};
+      if(a==='g'){if(!mound)put(loose,BELLY,12);both(arr[b],7)}else{put(arr[a],BELLY,12);both(arr[b],7)}}
+    else if(groupsHere.length===1){const arr=loose.length?loose:prot.length?prot:veg;if(!mound){put(arr,BELLY,12);both(arr,6)}}
+    specks.forEach(f=>{for(let i=0;i<16;i++){const m=piece(f,1);const a=rnd(0,6.28),u=Math.sqrt(rnd(0,1))*1.2;m.position.set(Math.cos(a)*u*1.1,0.3,Math.sin(a)*u);g.add(m)}});
+    g.scale.setScalar(0.88);
+  }
+  // the dish sits left of centre so the spoon has its own lane on the tray, clear of the rim
+  const out=new THREE.Group();g.position.x=-0.3;out.add(g);
+  const sp=spoon('#FFD166');sp.position.set(2.25,0,-0.95);sp.rotation.y=0.05;out.add(sp);
+  return out}
+
+let dish=build(),next=null,swapT=1;world.add(dish);
+redraw=()=>{next=build();swapT=0};
+function frameSwap(dt){if(swapT>=1)return;swapT=Math.min(1,swapT+dt*3.2);
+  if(swapT<0.5){dish.scale.setScalar(Math.max(0.001,1-swapT*2))}
+  else{if(next){world.remove(dish);dish.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}});dish=next;next=null;world.add(dish)}
+    const t=(swapT-0.5)*2;dish.scale.setScalar(Math.max(0.001,1+2.2*Math.pow(t-1,3)+1.2*Math.pow(t-1,2)))}}
+let rotY=-0.5,rotX=0,drag=null,vel=0;
+host.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,ry:rotY,rx:rotX};host.setPointerCapture(e.pointerId);host.style.cursor='grabbing'});
+host.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x;vel=dx*0.0002;rotY=drag.ry+dx*0.012;rotX=Math.max(-0.25,Math.min(0.3,drag.rx+(e.clientY-drag.y)*0.004))});
+const end=()=>{drag=null;host.style.cursor='grab'};host.addEventListener('pointerup',end);host.addEventListener('pointercancel',end);
+const size=()=>{const w=host.clientWidth,h=host.clientHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h*1.1?36:30;cam.updateProjectionMatrix()};
+const ro=new ResizeObserver(size);ro.observe(host);size();
+let visible=true,last=performance.now();
+const io=new IntersectionObserver(es=>{const was=visible;visible=es[0].isIntersecting;if(visible&&!was){last=performance.now();requestAnimationFrame(loop)}});io.observe(host);
+function loop(now){if(!visible)return;const dt=Math.min(0.05,(now-last)/1000);last=now;
+  if(!drag){if(auto)rotY+=dt*0.35;rotY+=vel;vel*=0.92;rotX*=0.95}
+  world.rotation.y=rotY;world.rotation.x=rotX;frameSwap(dt);R.render(scene,cam);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+// ---------- 3D appliance icons: drawn once each by a small separate renderer ----------
+function applianceModel(id){const g=new THREE.Group(),W='#F1F3F8',D='#2B2350',MET='#C9CED8';
+  const glass=c=>new THREE.MeshStandardMaterial({color:col(c),roughness:0.15,transparent:true,opacity:0.45});
+  const box=(w,h,d,c,x=0,y=0,z=0,r=0.85)=>{const m=mesh(new THREE.BoxGeometry(w,h,d),M(c,r));m.position.set(x,y,z);g.add(m);return m};
+  const cyl=(rt,rb,h,c,x=0,y=0,z=0,mat)=>{const m=mesh(new THREE.CylinderGeometry(rt,rb,h,40),mat||M(c));m.position.set(x,y,z);g.add(m);return m};
+  const dome=(r,c,x,y,z,sy=0.45,mat)=>{const m=mesh(new THREE.SphereGeometry(r,32,16,0,Math.PI*2,0,Math.PI/2),mat||M(c));m.scale.y=sy;m.position.set(x,y,z);g.add(m);return m};
+  const ring=(r,t,c,x,y,z,flat=true)=>{const m=mesh(new THREE.TorusGeometry(r,t,10,36),M(c));if(flat)m.rotation.x=Math.PI/2;m.position.set(x,y,z);g.add(m);return m};
+  switch(id){
+    case 'stove':box(2.2,0.22,1.6,'#414D61',0,0.11,0);ring(0.34,0.05,'#FFD166',-0.55,0.24,0);ring(0.34,0.05,'#FFD166',0.55,0.24,0);cyl(0.4,0.36,0.32,'#FF8A6B',-0.55,0.42,0);box(0.7,0.07,0.12,D,-1.15,0.5,0);[-0.6,0,0.6].forEach(x=>cyl(0.07,0.07,0.1,D,x,0.18,0.82).rotation.x=Math.PI/2);break;
+    case 'oven':box(1.8,1.5,1.4,'#FFD166',0,0.75,0);box(1.25,0.75,0.04,D,0,0.65,0.71,0.2);const h=cyl(0.05,0.05,1.1,MET,0,1.18,0.78);h.rotation.z=Math.PI/2;[-0.5,0,0.5].forEach(x=>cyl(0.08,0.08,0.08,D,x,1.38,0.72).rotation.x=Math.PI/2);break;
+    case 'ricecooker':cyl(0.78,0.7,0.85,W,0,0.43,0);dome(0.8,'#8FD3FF',0,0.85,0,0.42);ring(0.22,0.05,D,0,1.18,0,false);box(0.3,0.16,0.08,'#FF8A6B',0,0.45,0.75);break;
+    case 'steamer':[0,0.42].forEach(y=>{cyl(0.85,0.85,0.38,'#E9C98F',0,0.19+y,0);ring(0.86,0.04,'#C9A56B',0,0.38+y,0);ring(0.86,0.04,'#C9A56B',0,0.02+y,0)});dome(0.86,'#E9C98F',0,0.82,0,0.4);cyl(0.1,0.1,0.14,'#C9A56B',0,1.2,0);break;
+    case 'blender':cyl(0.55,0.62,0.5,D,0,0.25,0);cyl(0.62,0.44,1.3,null,0,1.15,0,glass('#CFEFFF'));cyl(0.5,0.4,0.55,'#FF8A6B',0,0.78,0);cyl(0.64,0.64,0.12,D,0,1.85,0);cyl(0.12,0.12,0.1,'#FFD166',0,0.28,0.62).rotation.x=Math.PI/2;break;
+    case 'handblender':{const p=new THREE.Group();const a=mesh(new THREE.CylinderGeometry(0.24,0.2,1.1,32),M('#FF8A6B'));a.position.y=1.55;const b=mesh(new THREE.CylinderGeometry(0.08,0.08,0.9,16),M(MET));b.position.y=0.6;
+      const c=mesh(new THREE.SphereGeometry(0.32,24,12,0,Math.PI*2,0,Math.PI/2),M(MET));c.rotation.x=Math.PI;c.position.y=0.25;const k=mesh(new THREE.CylinderGeometry(0.07,0.07,0.06,16),M(D));k.rotation.x=Math.PI/2;k.position.set(0,1.8,0.22);
+      p.add(a,b,c,k);p.rotation.z=-0.3;g.add(p);break}
+    case 'processor':cyl(0.75,0.8,0.45,'#86DDB9',0,0.23,0);cyl(0.78,0.72,0.75,null,0,0.82,0,glass('#CFEFFF'));cyl(0.8,0.8,0.1,D,0,1.22,0);cyl(0.18,0.18,0.45,D,0.35,1.45,0);cyl(0.1,0.1,0.08,'#FF8A6B',0,0.25,0.78).rotation.x=Math.PI/2;break;
+    case 'microwave':box(2.1,1.15,1.3,'#AEBBFF',0,0.58,0);box(1.25,0.75,0.04,D,-0.3,0.6,0.66,0.2);box(0.35,0.85,0.03,'#F5F0E6',0.75,0.6,0.66);[0.85,0.6,0.35].forEach(y=>cyl(0.07,0.07,0.06,'#FF8A6B',0.75,y,0.68).rotation.x=Math.PI/2);break;
+    case 'pressure':cyl(0.78,0.72,0.8,MET,0,0.4,0,new THREE.MeshStandardMaterial({color:col(MET),roughness:0.35,metalness:0.4}));dome(0.8,D,0,0.8,0,0.32);box(1.0,0.12,0.2,D,1.15,0.86,0);cyl(0.08,0.08,0.22,'#FF8A6B',0,1.12,0);break;
+    case 'slow':{const b=cyl(0.8,0.7,0.8,'#FF8A6B',0,0.4,0);b.scale.x=1.25;const band=ring(0.8,0.05,D,0,0.55,0);band.scale.x=1.25;const l=dome(0.82,null,0,0.8,0,0.38,glass('#E6F6FF'));l.scale.x=1.25;cyl(0.1,0.1,0.14,D,0,1.15,0);[-1,1].forEach(s=>box(0.22,0.1,0.35,D,s*1.12,0.72,0));break}
+    case 'airfryer':{const b=slab(rr(1.3,1.3,0.35),1.5,0.08,D);b.rotation.x=-Math.PI/2;b.position.set(0,0,0.65);const m=mesh(new THREE.BoxGeometry(1.32,1.6,1.32),M(D));m.position.y=0.8;g.add(m);box(1.0,0.7,0.06,'#414D61',0,0.55,0.67);box(0.5,0.12,0.14,'#FFD166',0,0.65,0.76);box(0.7,0.18,0.06,'#86DDB9',0,1.3,0.67);break}
+    case 'sieve':{const s=mesh(new THREE.SphereGeometry(0.72,24,12,0,Math.PI*2,Math.PI/2,Math.PI/2),new THREE.MeshStandardMaterial({color:col(MET),roughness:0.4,metalness:0.3,wireframe:true}));s.position.y=0.8;g.add(s);
+      ring(0.72,0.05,MET,0,0.8,0);box(1.1,0.08,0.14,D,1.25,0.8,0);break}
+  }
+  return g}
+// ---------- 3D kitchen: tap the appliances you have ----------
+let kc=null;
+openKitchen3D=()=>{
+  if(kc)return;const host=$('kscene');const ld=host.querySelector('.load');if(ld)ld.remove();
+  const r=new THREE.WebGLRenderer({antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio||1,2));r.outputEncoding=THREE.sRGBEncoding;r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;host.prepend(r.domElement);
+  const sc=new THREE.Scene();sc.add(new THREE.HemisphereLight(0xfff6ee,0xb9a9a0,0.62));
+  const dl=new THREE.DirectionalLight(0xffffff,0.7);dl.position.set(3,8,7);dl.castShadow=true;dl.shadow.mapSize.set(1024,1024);Object.assign(dl.shadow.camera,{left:-7,right:7,top:7,bottom:-4,near:1,far:30});dl.shadow.bias=-0.0008;sc.add(dl);
+  const cam=new THREE.PerspectiveCamera(34,1,0.1,100);
+  const room=new THREE.Group();sc.add(room);
+  const add=(geo,c,x,y,z,cast=true,ry=0)=>{const m=mesh(geo,typeof c==='string'?M(c):c,cast);m.position.set(x,y,z);m.rotation.y=ry;room.add(m);return m};
+  const B=(w,h,d,c,x,y,z,cast=true)=>add(new THREE.BoxGeometry(w,h,d),c,x,y,z,cast);
+  const glow=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({color:col(c)}));m.position.set(x,y,z);room.add(m);return m};
+  const tex=(draw,rep,w=256,h=256)=>{const cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d');draw(x,w,h);const t=new THREE.CanvasTexture(cv);t.encoding=THREE.sRGBEncoding;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep[0],rep[1]);t.anisotropy=4;return t};
+  let sd=11;const rn=()=>{sd=(sd*16807)%2147483647;return sd/2147483647};
+  // herringbone oak floor
+  const oak=['#D2AC82','#C99F74','#D8B48B','#C49A6E','#CFA67B'];
+  const floorT=tex((x,w,h)=>{x.fillStyle='#A9825A';x.fillRect(0,0,w,h);const L=64,W=16;
+    for(let m=-6;m<8;m++)for(let n=-20;n<36;n++){const ox=m*L+n*W,oy=-m*L+n*W,c=oak[((((n%8)+8)%8)*3+(((m%2)+2)%2)*2)%oak.length];
+      x.fillStyle=c;x.fillRect(ox+0.8,oy+0.8,L-1.6,W-1.6);x.fillStyle=oak[(oak.indexOf(c)+2)%oak.length];x.fillRect(ox+0.8,oy+W+0.8,W-1.6,L-1.6)}},[3,1.65]);
+  // stacked vertical cream tiles for the backsplash
+  const tileT=tex((x,w,h)=>{x.fillStyle='#E9E2D0';x.fillRect(0,0,w,h);for(let i=0;i<16;i++){x.fillStyle=`rgba(255,255,255,${0.15+rn()*0.25})`;x.fillRect(i*16+2,0,9,h);x.fillStyle='rgba(150,135,110,.25)';x.fillRect(i*16,0,1.2,h)}x.fillStyle='rgba(150,135,110,.25)';x.fillRect(0,h/2,w,1.2)},[4,1]);
+  const floorM=new THREE.MeshStandardMaterial({map:floorT,roughness:0.55});
+  const WOOD='#6E3F27',WOOD2='#7D4A2E',GREY='#D6D3CC',TOP='#F6F4F0',BLK='#25272B',WALL='#EEE8DF',HND='#B8A88A';
+  // room: floor, back wall, left wall
+  const fl=add(new THREE.PlaneGeometry(9.0,4.95),floorM,-0.05,0,0.875,false);fl.rotation.x=-Math.PI/2;
+  B(9.1,4.3,0.1,WALL,-0.05,2.15,-1.6,false);B(0.1,4.3,5.0,WALL,-4.55,2.15,0.85,false);
+  B(9.1,0.1,0.06,'#FFFFFF',-0.05,0.05,-1.54,false);
+  // base run in walnut with shaker doors and a white quartz top
+  const run0=-4.45,run1=1.55,rw=run1-run0,rc=(run0+run1)/2;
+  B(0.05-run0,0.95,1.2,WOOD,(run0+0.05)/2,0.5,-0.95);B(0.4,0.95,1.2,WOOD,1.35,0.5,-0.95);B(1.1,0.08,1.2,WOOD,0.6,0.91,-0.95);B(1.1,0.07,1.2,WOOD,0.6,0.035,-0.95);B(rw,0.08,1.2,'#3A2216',rc,0.04,-0.92,false);
+  B(rw+0.04,0.08,1.28,new THREE.MeshStandardMaterial({color:col(TOP),roughness:0.25}),rc,1.02,-0.92);
+  const door=(x,w)=>{B(w-0.08,0.78,0.03,WOOD2,x,0.52,-0.33,false);B(w-0.28,0.58,0.02,WOOD,x,0.52,-0.31,false);B(0.03,0.16,0.04,HND,x+w/2-0.15,0.78,-0.3,false)};
+  [[-4.05,0.8],[-3.25,0.8],[-2.45,0.8],[-1.65,0.8],[-0.85,0.8]].forEach(([x,w])=>door(x,w));
+  [0.25,0.7].forEach(y=>B(0.34,0.4,0.03,WOOD2,1.35,y,-0.33,false));
+  // black undermount sink, black pull-down tap
+  B(0.85,0.03,0.55,BLK,-3.5,1.065,-0.85,false);
+  B(0.05,0.35,0.05,BLK,-3.5,1.24,-1.2,false);const arc=add(new THREE.TorusGeometry(0.17,0.025,8,20,Math.PI),BLK,-3.5,1.42,-1.04,false,Math.PI/2);
+  // backsplash tiles with a warm LED strip under the cabinets
+  add(new THREE.PlaneGeometry(rw,1.0),new THREE.MeshStandardMaterial({map:tileT,roughness:0.5}),rc,1.56,-1.54,false);
+  // open walnut niche with warm light and wine glasses (left), grey shaker uppers above
+  const n0=-4.45,n1=-1.35,nc=(n0+n1)/2,nw=n1-n0;
+  B(nw,0.06,0.6,WOOD,nc,2.08,-1.25);B(nw,0.06,0.6,WOOD,nc,2.66,-1.25);B(nw,0.62,0.04,WOOD2,nc,2.37,-1.53,false);B(0.06,0.62,0.6,WOOD,n1,2.37,-1.25);
+  glow(nw-0.2,0.03,0.05,'#FFE1B0',nc,2.62,-1.0);glow(nw,0.02,0.05,'#FFF0D6',nc,2.045,-1.0);
+  const wl=new THREE.PointLight(0xffd9a8,0.5,3.2);wl.position.set(nc,2.4,-0.9);room.add(wl);
+  [-4.1,-3.9].forEach(x=>{add(new THREE.CylinderGeometry(0.06,0.01,0.12,16),new THREE.MeshStandardMaterial({color:col('#FFFFFF'),transparent:true,opacity:0.5,roughness:0.1}),x,2.27,-1.25,false);add(new THREE.CylinderGeometry(0.008,0.008,0.12,6),'#E8F0F8',x,2.15,-1.25,false)});
+  // right of the niche: small walnut cabinet over the hob, slim black hood
+  B(2.9,0.55,0.6,WOOD,0.1,2.4,-1.25);glow(2.7,0.02,0.05,'#FFF0D6',0.1,2.11,-1.0);
+  B(1.05,0.08,0.55,BLK,0.6,2.08,-1.22);
+  const upper=(x,w,y,h)=>{B(w-0.03,h,0.62,GREY,x,y,-1.25);B(w-0.24,h-0.22,0.02,'#E2E0DA',x,y,-0.93,false);B(0.03,0.18,0.04,HND,x+w/2-0.14,y-h/2+0.2,-0.92,false)};
+  [-4.05,-3.25,-2.45,-1.65].forEach(x=>upper(x,0.8,3.33,1.3));[-0.75,0.05,0.85].forEach(x=>upper(x,0.8,3.13,0.9));
+  B(rw+0.1,0.1,0.7,GREY,rc,4.0,-1.22);
+  // tall walnut column: black fridge in a niche, microwave cubby, cupboards above
+  const t0=1.55,t1=3.35;B(t1-t0,0.1,1.2,WOOD,(t0+t1)/2,3.95,-0.95);
+  B(0.06,4.0,1.2,WOOD,t0+0.03,2.0,-0.95);B(0.06,4.0,1.2,WOOD,t1-0.03,2.0,-0.95);B(0.06,4.0,1.2,WOOD,2.43,2.0,-0.95);
+  B(0.8,2.2,1.0,BLK,2.0,1.1,-0.95);B(0.79,0.02,0.02,'#3A3D44',2.0,1.4,-0.44,false);B(0.03,0.5,0.04,'#55595F',2.3,1.65,-0.43,false);B(0.03,0.3,0.04,'#55595F',2.3,0.95,-0.43,false);
+  B(0.8,1.6,1.15,WOOD,2.0,3.1,-0.95);B(0.02,1.4,0.02,WOOD2,2.0,3.1,-0.37,false);
+  B(0.86,1.0,1.15,WOOD,2.89,0.5,-0.95);[0.25,0.75].forEach(y=>B(0.8,0.4,0.03,WOOD2,2.89,y,-0.37,false));
+  B(0.86,1.95,1.15,WOOD,2.89,2.9,-0.95);B(0.8,1.8,0.03,WOOD2,2.89,2.9,-0.37,false);B(0.86,0.06,1.15,WOOD,2.89,1.03,-0.95);
+  // right-hand wall with the white double door, arched stained glass and blue side lights
+  const RW=4.45;B(0.1,4.3,5.0,WALL,RW+0.05,2.15,0.85,false);B(0.06,0.1,5.0,'#FFFFFF',RW-0.02,0.05,0.85,false);
+  const dg=new THREE.Group();const DB=(w,h,d,c,x,y,z)=>{const m=mesh(new THREE.BoxGeometry(w,h,d),M(c),false);m.position.set(x,y,z);dg.add(m);return m};
+  DB(1.6,2.6,0.08,'#FAF8F4',0,1.3,0.04);DB(0.02,2.5,0.04,'#DAD6CE',0,1.3,0.1);
+  [-0.4,0.4].forEach(sx=>[0.55,1.3,2.05].forEach(y=>DB(0.5,0.55,0.03,'#F1EEE8',sx,y,0.1)));
+  [-0.06,0.06].forEach(sx=>DB(0.03,0.22,0.05,'#C9A04A',sx,1.25,0.12));
+  const ar=mesh(new THREE.CircleGeometry(0.8,40,0,Math.PI),M('#355089'),false);ar.position.set(0,2.62,0.02);dg.add(ar);
+  const at=mesh(new THREE.TorusGeometry(0.82,0.05,8,40,Math.PI),M('#FAF8F4'),false);at.position.set(0,2.62,0.05);dg.add(at);
+  [-1,1].forEach(sx=>{DB(0.36,2.5,0.04,'#355089',sx*1.12,1.35,0.03);DB(0.46,2.6,0.03,'#FAF8F4',sx*1.12,1.35,0.01)});
+  dg.rotation.y=-Math.PI/2;dg.position.set(RW,0,1.35);room.add(dg);
+  // island: white waterfall quartz with walnut drawers facing the kitchen, the grey dining table running on from its end
+  const iz=1.45,i0=0.35,i1=3.35,ic=(i0+i1)/2,iw=i1-i0,IH=1.1,QZ='#F1EEE7';
+  B(iw-0.1,IH-0.1,0.9,WOOD,ic,(IH-0.1)/2,iz);B(iw,0.07,1.0,new THREE.MeshStandardMaterial({color:col(QZ),roughness:0.22}),ic,IH-0.035,iz);
+  [i0+0.035,i1-0.035].forEach(x=>B(0.07,IH-0.07,1.0,QZ,x,(IH-0.07)/2,iz));B(iw-0.1,IH-0.1,0.04,QZ,ic,(IH-0.1)/2,iz+0.48);
+  [0.85,1.85,2.85].forEach(x=>[0.3,0.75].forEach(y=>{B(0.9,0.38,0.03,WOOD2,x,y,iz-0.46,false);B(0.18,0.03,0.04,HND,x,y+0.08,iz-0.48,false)}));
+  const bin=add(new THREE.BoxGeometry(0.4,0.7,0.34),'#E6DCC8',i1+0.4,0.35,iz+0.25);B(0.42,0.05,0.36,'#DCD0B8',i1+0.4,0.72,iz+0.25,false);
+  const tx=-1.25,tz=iz,GRY='#55585C',TT=1.0;
+  const top=new THREE.Shape();{const l=3.0,w=1.2,r=0.45,x0=-l/2,z0=-w/2;top.moveTo(x0,z0);top.lineTo(x0+l-r,z0);top.quadraticCurveTo(x0+l,z0,x0+l,z0+r);top.lineTo(x0+l,z0+w-r);top.quadraticCurveTo(x0+l,z0+w,x0+l-r,z0+w);top.lineTo(x0,z0+w);top.lineTo(x0,z0)}
+  const tt=mesh(new THREE.ExtrudeGeometry(top,{depth:0.08,bevelEnabled:true,bevelThickness:0.02,bevelSize:0.02,bevelSegments:2}),M(GRY,0.6));tt.rotation.x=Math.PI/2;tt.rotation.z=Math.PI;tt.position.set(tx,TT,tz);room.add(tt);
+  B(1.5,TT-0.1,0.42,GRY,tx-0.4,(TT-0.1)/2,tz);B(0.5,0.06,0.9,GRY,tx-0.9,0.03,tz,false);
+  const chair=(x,z,ry)=>{const c=new THREE.Group();const p=(geo,cc,px,py,pz)=>{const m=mesh(geo,M(cc));m.position.set(px,py,pz);c.add(m);return m};
+    p(new THREE.CylinderGeometry(0.3,0.3,0.05,24),'#F3EEE4',0,0.62,0);p(new THREE.CylinderGeometry(0.26,0.26,0.05,24),'#1F2125',0,0.67,0);
+    [[-0.2,-0.18],[0.2,-0.18],[-0.2,0.2],[0.2,0.2]].forEach(([a,b])=>{const l=p(new THREE.CylinderGeometry(0.02,0.025,0.62,8),'#F3EEE4',a,0.31,b);l.rotation.set(b*0.3,0,-a*0.3)});
+    [-0.18,-0.06,0.06,0.18].forEach(a=>p(new THREE.CylinderGeometry(0.012,0.012,0.6,6),'#F3EEE4',a,0.95,-0.24));
+    p(new THREE.TorusGeometry(0.25,0.03,8,24,Math.PI),'#F3EEE4',0,1.0,-0.25);
+    c.position.set(x,0,z);c.rotation.y=ry;room.add(c)};
+  [-1.9,-0.75].forEach(x=>{chair(x,tz-0.95,0);chair(x,tz+0.95,Math.PI)});
+  B(0.3,0.14,0.18,'#FFFFFF',-1.35,TT+0.07,tz-0.1);
+  // small things from the photo: red coffee machine, stacked plates, tissue box
+  B(0.22,0.32,0.36,'#E23B2E',-2.95,1.22,-1.15);B(0.18,0.05,0.2,'#2B2350',-2.95,1.08,-0.95,false);
+  [0,0.03,0.06,0.09].forEach(y=>add(new THREE.CylinderGeometry(0.2,0.17,0.025,24),'#EEF3F1',-0.2,1.08+y,-0.85,false));
+  // [x, y, z, scale, turn]
+  const H=1.06,TY=1.08;
+  const POS={stove:[0.6,H,-0.95,0.62,0],oven:[0.6,0.07,-0.75,0.52,0],ricecooker:[-2.25,H,-1.05,0.46,0],blender:[-1.6,H,-1.12,0.42,0],
+    airfryer:[-1.0,H,-1.05,0.4,0],microwave:[2.89,1.1,-0.9,0.42,0],handblender:[-2.0,2.12,-1.25,0.36,0],sieve:[-2.75,2.12,-1.25,0.34,0],
+    steamer:[0.95,IH,iz,0.4,0],slow:[1.9,IH,iz,0.38,0],pressure:[2.85,IH,iz,0.36,0],processor:[-3.95,H,-1.1,0.38,0]};
+  const apps={};
+  APPS.forEach(a=>{const g=applianceModel(a.id),p=POS[a.id];g.scale.setScalar(p[3]);g.position.set(p[0],p[1],p[2]);g.rotation.y=p[4];if(a.id==='oven'){const y=col('#FFD166');g.traverse(o=>{if(o.isMesh&&o.material.color&&o.material.color.equals(y))o.material.color.copy(col('#25272B'))})}
+    g.userData={app:a.id,s:p[3],pop:0};
+    // an unseen, larger tap target so thin items (hand blender, sieve) are easy to hit
+    const bb=new THREE.Box3().setFromObject(g),sz=bb.getSize(new THREE.Vector3()),hit=new THREE.Mesh(new THREE.BoxGeometry((sz.x+0.3)/p[3],(sz.y+0.2)/p[3],(sz.z+0.3)/p[3]),new THREE.MeshBasicMaterial());
+    hit.visible=false;hit.userData.hit=true;hit.position.copy(bb.getCenter(new THREE.Vector3()).sub(g.position)).divideScalar(p[3]).applyAxisAngle(new THREE.Vector3(0,1,0),-p[4]);g.add(hit);room.add(g);apps[a.id]=g});
+  const grey=new THREE.Color(0.74,0.76,0.8);
+  const paint=()=>Object.entries(apps).forEach(([id,g])=>{const on=own.has(id);g.traverse(o=>{if(!o.isMesh||o.userData.hit)return;const m=o.material,u=m.userData;
+    if(!u.orig){u.orig=m.color.clone();u.op=m.opacity;u.tr=m.transparent}
+    if(on){m.color.copy(u.orig);m.opacity=u.op;m.transparent=u.tr}else{m.color.copy(u.orig).lerp(grey,0.8);m.transparent=true;m.opacity=0.4}m.needsUpdate=true})});
+  paint();
+  onKitchenChange=id=>{paint();if(apps[id])apps[id].userData.pop=1};
+  // tap to pick, drag to look around
+  const ray=new THREE.Raycaster(),pt=new THREE.Vector2();let down=null,yaw=0;
+  const pd=e=>{down={x:e.clientX,y:e.clientY,yaw}};
+  const pm=e=>{if(!down)return;const dx=e.clientX-down.x;if(Math.abs(dx)>6)yaw=Math.max(-0.5,Math.min(0.5,down.yaw+dx*0.005))};
+  const pu=e=>{if(!down)return;const moved=Math.hypot(e.clientX-down.x,e.clientY-down.y);down=null;if(moved>8)return;
+    const b=r.domElement.getBoundingClientRect();pt.set(((e.clientX-b.left)/b.width)*2-1,-((e.clientY-b.top)/b.height)*2+1);ray.setFromCamera(pt,cam);
+    const hit=ray.intersectObjects(Object.values(apps),true)[0];if(!hit)return;let o=hit.object;while(o&&!o.userData.app)o=o.parent;if(o)toggleApp(o.userData.app)};
+  host.addEventListener('pointerdown',pd);host.addEventListener('pointermove',pm);host.addEventListener('pointerup',pu);host.addEventListener('pointercancel',()=>{down=null});
+  const size=()=>{const w=host.clientWidth,h=host.clientHeight;r.setSize(w,h,false);cam.aspect=w/h;
+    const hf=2*Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov/2))*cam.aspect),dist=Math.max(8.5,5.6/Math.tan(hf/2));
+    cam.position.set(1.6,dist*0.74,dist*0.72+0.8);cam.lookAt(0.4,1.0,0.3);cam.updateProjectionMatrix()};
+  const kro=new ResizeObserver(size);kro.observe(host);size();
+  let raf=0,last=performance.now();
+  const tick=now=>{const dt=Math.min(0.05,(now-last)/1000);last=now;room.rotation.y+=(yaw-room.rotation.y)*0.15;
+    Object.values(apps).forEach(g=>{const u=g.userData;if(u.pop>0){u.pop=Math.max(0,u.pop-dt*3);g.scale.setScalar(u.s*(1+0.18*Math.sin(u.pop*Math.PI)))}});
+    r.render(sc,cam);raf=requestAnimationFrame(tick)};
+  raf=requestAnimationFrame(tick);
+  kc={close(){cancelAnimationFrame(raf);kro.disconnect();host.removeEventListener('pointerdown',pd);host.removeEventListener('pointermove',pm);host.removeEventListener('pointerup',pu);
+    sc.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}});r.dispose();r.forceContextLoss&&r.forceContextLoss();r.domElement.remove();}};
+};
+closeKitchen3D=()=>{if(kc){kc.close();kc=null}onKitchenChange=()=>{}};
+
+}
+kit();setStage(0);
+// ---------- menu plan ----------
+let planDay=1,planSlot='sarapan';
+const okEntry=e=>e&&e.day&&e.slot&&Array.isArray(e.ids);
+const pGet=()=>{let o={};try{if(BR){const p=BR.get('mealPlan3d');o=p&&p.entries?JSON.parse(JSON.stringify(p.entries)):{}}else o=JSON.parse(localStorage.getItem('babyos_mealplan3d')||'{}')||{}}catch(e){o={}}
+  Object.keys(o).forEach(k=>{if(!okEntry(o[k]))delete o[k]});return o};
+let plan=pGet();
+const isoToday=()=>{try{if(BR&&BR.today)return BR.today()}catch(e){}const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const sGet=()=>{try{if(BR){const p=BR.get('mealPlan3d');return p&&p.start||null}return localStorage.getItem('babyos_mealplan3d_start')}catch(e){return null}};
+let start=sGet()||(BR&&BR.firstSolids&&BR.firstSolids())||isoToday();
+const dayDate=n=>{const d=new Date(start+'T12:00:00');d.setDate(d.getDate()+n-1);return d};
+const dateOf=n=>dayDate(n).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+const dateID=n=>dayDate(n).toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short'});
+const todayN=()=>Math.round((new Date(isoToday()+'T12:00:00')-new Date(start+'T12:00:00'))/864e5)+1;
+const logged=e=>{try{return !!(BR&&BR.isLogged&&BR.isLogged(e))}catch(x){return false}};
+const saveLocal=()=>{try{if(BR)BR.set('mealPlan3d',{v:1,entries:plan,start,at:Date.now()});else{localStorage.setItem('babyos_mealplan3d',JSON.stringify(plan));localStorage.setItem('babyos_mealplan3d_start',start)}}catch(e){}};
+const pid=(d,s)=>'h'+d+'-'+s;
+const nameID=f=>ID_NAME[f.id]||f.name;
+const lc=s=>s.charAt(0).toLowerCase()+s.slice(1);
+const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const isFlav=f=>f.shape==='speck'||f.shape==='oil'||(f.shape==='leaf'&&f.group==='Herbs & Flavours');
+function menuID(e){const fs=e.ids.map(i=>F[i]).filter(Boolean),main=fs.filter(f=>!isFlav(f)&&f.id!==83);const n=(main.length?main:fs).map(nameID);
+  if(e.stage===0&&n.length===1)return 'Puree '+lc(n[0]);
+  return cap(n.map((x,i)=>i?lc(x):x).join(' + '))}
+function kaldu(e){const fs=e.ids.map(i=>F[i]).filter(Boolean),k=fs.map(kind);
+  if(fs.some(f=>[52,55,67,77].includes(f.id)))return 'Kaldu ayam';
+  if(k.includes('meat'))return 'Kaldu daging';
+  if(k.includes('fish'))return 'Kaldu ikan';
+  if(e.stage<2&&k.some(x=>['veg','grain','lentil','beans'].includes(x)))return 'Kaldu sayur';
+  return '-'}
+function lemak(e){const fs=e.ids.map(i=>F[i]).filter(f=>f&&(f.shape==='oil'||f.id===83));return fs.length?fs.map(nameID).join(', '):'-'}
+// everything one plan entry needs, worked out with the same rules as the recipe card
+function detail(e){const st=e.stage,m=STAGES[st].mult,fs=e.ids.map(i=>F[i]).filter(Boolean);
+  const base=fs.map(f=>baseGrams(f,m)),sum=base.reduce((a,b)=>a+b,0)||1,total=e.total||PORTION[st]*3,g=base.map(x=>x*total/sum);
+  const ord=fs.map((f,k)=>[f,g[k]]).sort((a,b)=>isFlav(a[0])-isFlav(b[0]));
+  const bahan=ord.map(([f,x])=>f.shape==='speck'&&f.group==='Herbs & Flavours'?`${nameID(f)} sejumput`:`${nameID(f)} ${String(fmtG(x)).replace('.',',')} g`).join('; ');
+  const cooks=fs.filter(f=>!isFlav(f)),flav=fs.filter(isFlav),steps=[];
+  cooks.forEach(f=>{const h=howTo(f,st);steps.push(`${nameID(f)}: ${h.idText}`)});
+  if(flav.length)steps.push(`Tambahkan ${flav.map(f=>lc(nameID(f))).join(', ')} menjelang akhir memasak. Tanpa garam, gula, atau kaldu blok.`);
+  steps.push(textureStepID(st));
+  if(st===0)steps.push('Tambahkan ASI, susu formula, atau air rebusan sedikit demi sedikit sampai kekentalannya pas.');
+  steps.push(`Sajikan hangat, sekitar ${PORTION[st]} g per makan. Simpan sisanya di kulkas maksimal 2 hari, atau bekukan maksimal 1 bulan.`);
+  const al=fs.filter(f=>f.allergen);
+  if(al.length)steps.push(`Perhatian alergen: ${al.map(f=>lc(nameID(f))).join(', ')}. Perhatikan reaksi setelah makan.`);
+  const porsi=Math.max(1,Math.round(total/PORTION[st]));
+  return {menu:menuID(e),hasil:`Hasil sekitar ${total} g (${porsi} porsi)`,bahan,cara:steps.map((s,i)=>`${i+1}. ${s}`).join('\n'),kaldu:kaldu(e),lemak:lemak(e)}}
+
+function renderPlan(){
+  $('pday').value=planDay;$('pstart').value=start;const tn=todayN();$('pdate').textContent=dateOf(planDay)+(planDay===tn?' · today':'');
+  document.querySelectorAll('#pslots button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===planSlot));
+  const taken=plan[pid(planDay,planSlot)];
+  $('psave').textContent=taken?`Replace Day ${planDay} ${SLOTS.find(s=>s.k===planSlot).en.toLowerCase()}`:`Save to Day ${planDay}`;
+  const days=[...new Set(Object.values(plan).map(e=>e.day))].sort((a,b)=>a-b);
+  $('pexport').disabled=!days.length;
+  $('plist').innerHTML=days.length?days.map(d=>`<div class="pday"><h4>Day ${d} <small>${esc(dateOf(d))}${d===todayN()?' · today':''}</small></h4>${SLOTS.filter(s=>plan[pid(d,s.k)]).map(s=>{const e=plan[pid(d,s.k)];
+    return `<div class="pent"><span class="dots">${e.ids.slice(0,6).map(i=>F[i]?`<i style="background:${F[i].c}"></i>`:'').join('')}</span><span class="pt"><small>${esc(s.en)} · ${esc(STAGES[e.stage].name)}${logged(e)?' · <span class="lg">Logged</span>':''}</small><b>${esc(menuID(e))}</b></span>
+      <button class="ic" data-load="${pid(d,s.k)}" aria-label="Open ${esc(s.en)}, day ${d}, in the bowl">Open</button><button class="ic x" data-del="${pid(d,s.k)}" aria-label="Remove ${esc(s.en)}, day ${d}">×</button></div>`}).join('')}</div>`).join('')
+    :'<p class="empty">No meals saved yet. Pick a day and a meal, then save the bowl above.</p>';
+}
+planDay=Math.max(1,todayN());
+$('pstart').addEventListener('change',e=>{if(/^\d{4}-\d\d-\d\d$/.test(e.target.value)){start=e.target.value;saveLocal();renderPlan()}});
+$('pslots').innerHTML=SLOTS.map(s=>`<button data-s="${s.k}">${esc(s.en)}</button>`).join('');
+$('pslots').onclick=e=>{const b=e.target.closest('button');if(b){planSlot=b.dataset.s;renderPlan()}};
+const setDay=v=>{planDay=Math.max(1,Math.min(365,Math.round(v)||1));renderPlan()};
+$('pday').addEventListener('change',e=>setDay(+e.target.value));
+$('pdm').onclick=()=>setDay(planDay-1);$('pdp').onclick=()=>setDay(planDay+1);
+function putEntry(id,e){if(e)plan[id]=e;else delete plan[id];saveLocal();renderPlan()}
+$('psave').onclick=()=>{if(!picked.length)return toast('Add a food to the bowl first');
+  const e={day:planDay,slot:planSlot,stage,ids:picked.slice(),total:batchInfo().total,saved:Date.now()};
+  putEntry(pid(planDay,planSlot),e);toast(`Saved to Day ${planDay}`)};
+$('plist').onclick=e=>{const l=e.target.closest('[data-load]'),d=e.target.closest('[data-del]');
+  if(d){const id=d.dataset.del,old=plan[id];putEntry(id,null);undoBar(old)}
+  if(l){const p=plan[l.dataset.load];if(!p)return;picked=p.ids.filter(i=>F[i]).slice(0,6);setStage(p.stage);batch=p.total;recipe();batchUI();$('stage').scrollIntoView({behavior:'smooth',block:'center'})}};
+// remove is undoable for a few seconds, instead of asking first
+function undoBar(old){const t=$('toast');t.innerHTML='Removed. <button id="undo">Undo</button>';t.classList.add('on');t.style.pointerEvents='auto';clearTimeout(t._t);
+  $('undo').onclick=()=>{putEntry(pid(old.day,old.slot),old);t.classList.remove('on');t.style.pointerEvents=''};
+  t._t=setTimeout(()=>{t.classList.remove('on');t.style.pointerEvents=''},5000)}
+// the other phone's changes arrive through the app's own sync; pick them up
+setInterval(()=>{if(!BR)return;const n=pGet(),st=sGet();if(JSON.stringify(n)!==JSON.stringify(plan)||(st&&st!==start)){plan=n;if(st)start=st;renderPlan()}},4000);
+$('psync').textContent=BR?'Shared with both phones.':'Saved on this phone.';
+
+// ---------- export to a spreadsheet, in Indonesian ----------
+function buildWorkbook(){
+  const X=window.XLSX;const days=[...new Set(Object.values(plan).map(e=>e.day))].sort((a,b)=>a-b);
+  const slots=SLOTS.filter(s=>Object.values(plan).some(e=>e.slot===s.k));
+  const rng=days.length>1?`${days[0]}–${days[days.length-1]}`:`${days[0]}`;
+  const NAVY='1F2A44',bd={style:'thin',color:{rgb:'D5D9E2'}},border={top:bd,bottom:bd,left:bd,right:bd};
+  const sT={font:{bold:true,sz:14,color:{rgb:'FFFFFF'},name:'Arial'},fill:{fgColor:{rgb:NAVY}},alignment:{vertical:'center',horizontal:'left'}};
+  const sN={font:{italic:true,sz:10,color:{rgb:'4A4F5C'},name:'Arial'},alignment:{wrapText:true,vertical:'top'}};
+  const sH={font:{bold:true,sz:11,color:{rgb:'FFFFFF'},name:'Arial'},fill:{fgColor:{rgb:NAVY}},alignment:{wrapText:true,vertical:'center',horizontal:'center'},border};
+  const sC=(i,bold)=>({font:{sz:10,bold:!!bold,name:'Arial',color:{rgb:'1F2A44'}},fill:{fgColor:{rgb:i%2?'F3F5F9':'FFFFFF'}},alignment:{wrapText:true,vertical:'top'},border});
+  const sheet=(rows,widths,heights,ncol,title,note)=>{const aoa=[[title],[note],[],...rows];const ws=X.utils.aoa_to_sheet(aoa);
+    ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:ncol-1}},{s:{r:1,c:0},e:{r:1,c:ncol-1}}];ws['!cols']=widths.map(w=>({wch:w}));
+    ws['!rows']=[{hpt:28},{hpt:34},{hpt:6},{hpt:30},...heights.map(h=>({hpt:h}))];
+    for(let c=0;c<ncol;c++){const a=X.utils.encode_cell({r:0,c});ws[a]=ws[a]||{t:'s',v:''};ws[a].s=sT;const b=X.utils.encode_cell({r:1,c});ws[b]=ws[b]||{t:'s',v:''};ws[b].s=sN}
+    rows.forEach((row,ri)=>row.forEach((v,c)=>{const a=X.utils.encode_cell({r:3+ri,c});ws[a]=ws[a]||{t:'s',v:''};ws[a].s=ri===0?sH:sC(ri,c===0)}));
+    ws['!autofilter']={ref:X.utils.encode_range({s:{r:3,c:0},e:{r:3+rows.length-1,c:ncol-1}})};
+    return ws};
+  // tab 1: schedule
+  const h1=['Hari',...slots.map(s=>s.id),'Jenis kaldu','Tambahan lemak/minyak'];
+  const r1=[h1],ht1=[];
+  days.forEach(d=>{const es=slots.map(s=>plan[pid(d,s.k)]);const ok=es.filter(Boolean);
+    const uniq=f=>[...new Set(ok.map(f).filter(x=>x!=='-'))].join(', ')||'-';
+    r1.push([`Hari ${d}\n${dateID(d)}`,...es.map(e=>e?menuID(e):'-'),uniq(kaldu),uniq(lemak)]);ht1.push(34)});
+  const note1='Tiap menu berasal dari aplikasi BabyOS. Lihat tab "Resep Lengkap" untuk bahan, takaran, dan cara membuat.';
+  const ws1=sheet(r1,[10,...slots.map(()=>34),16,20],ht1,h1.length,`PANDUAN MPASI – JADWAL HARI ${rng}`,note1);
+  // tab 2: full recipes
+  const r2=[['Hari','Waktu makan','Menu','Bahan','Cara membuat']],ht2=[];
+  days.forEach(d=>slots.forEach(s=>{const e=plan[pid(d,s.k)];if(!e)return;const D=detail(e);
+    r2.push([`Hari ${d}\n${dateID(d)}`,s.id,`${D.menu}\n${D.hasil}`,D.bahan,D.cara]);ht2.push(Math.max(60,15*(D.cara.split('\n').length+D.cara.length/70)))}));
+  const note2='Takaran adalah berat bahan untuk satu resep, dengan hasil akhir seperti tertulis di kolom Menu. Cairan (ASI, susu formula, air) tidak dihitung dalam takaran.';
+  const ws2=sheet(r2,[10,14,30,40,70],ht2,5,`RESEP LENGKAP MPASI – HARI ${rng}`,note2);
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws1,`Jadwal Hari ${rng}`.slice(0,31));X.utils.book_append_sheet(wb,ws2,'Resep Lengkap');
+  return {wb,name:`Menu MPASI Hari ${rng}.xlsx`}}
+let xlsxP=null;
+const loadX=()=>xlsxP||(xlsxP=new Promise((ok,no)=>{if(window.XLSX)return ok();const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';s.onload=ok;s.onerror=()=>{xlsxP=null;no()};document.head.append(s)}));
+$('pexport').onclick=async()=>{const b=$('pexport');b.disabled=true;b.textContent='Preparing…';
+  try{await loadX();const {wb,name}=buildWorkbook();const out=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+    const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const file=typeof File==='function'?new File([blob],name,{type:blob.type}):null;
+    if(file&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name})}
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Spreadsheet saved')}
+  }catch(err){toast(err&&err.name==='AbortError'?'Cancelled':'Could not make the spreadsheet. Try again.')}
+  b.textContent='Export for the nanny (.xlsx)';renderPlan()};
+renderPlan();
+
+if(!kitchenSet)openSheet();
+}
+</script>
+</template>
 </body>
 </html>
