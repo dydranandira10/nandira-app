@@ -1,5 +1,14 @@
 /* BabyOS service worker: receives push alerts and shows them.
-   It does not cache anything or touch the app's data. */
+   It keeps the page pictures (photos/) on the phone. It does not touch the app's data. */
+var PICS = 'babyos-photos-v1';
+self.addEventListener('fetch', function (e) {
+  if (e.request.method !== 'GET' || !/\/photos\/v\d+\/[\w-]+\.(webp|json)$/.test(new URL(e.request.url).pathname)) return;
+  e.respondWith(caches.open(PICS).then(function (c) {
+    return c.match(e.request).then(function (hit) {
+      return hit || fetch(e.request).then(function (r) { if (r.ok) c.put(e.request, r.clone()); return r; });
+    });
+  }));
+});
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
 
