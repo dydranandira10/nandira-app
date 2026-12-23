@@ -6868,8 +6868,8 @@ const BABY_SIGNS = [
   {num:11,sign:"PLEASE / TOLONG",age:"9–12 months",how:"Open flat hand, rub in circular motion on chest.",indo:"Tolong / Minta",eng:"Please",use:"Pair with any request before receiving something.",why:"Social communication foundation. Begins turn-taking."},
   {num:12,sign:"THANK YOU / TERIMA KASIH",age:"10–14 months",how:"Flat hand, fingers together, touch chin and bring hand forward and down.",indo:"Terima kasih",eng:"Thank you",use:"After receiving food, help, items. Model consistently.",why:"Social reciprocity foundation. Builds gratitude habit."},
   {num:13,sign:"HURT / SAKIT",age:"10–14 months",how:"Point both index fingers toward each other and tap at the area that hurts.",indo:"Sakit",eng:"Hurt / Pain",use:"When baby is injured or unwell.",why:"Enables baby to communicate pain location — critical for health."},
-  {num:14,sign:"HOT / PANAS",age:"9–12 months",how:"Bring hand near mouth (tasting hot food), then pull away quickly.",indo:"Panas",eng:"Hot",use:"Food, bath water, sun. Safety communication.",why:"Safety sign — teaches caution around heat before verbal understanding."},
-  {num:15,sign:"BIRD / BURUNG",age:"10–14 months",how:"Put index finger and thumb together at lips, open and close like a beak.",indo:"Burung",eng:"Bird",use:"Outdoors, picture books, animals.",why:"Nature vocabulary — supports outdoor language learning."},
+  {num:14,sign:"HOT / PANAS",age:"9–12 months",how:"Cup your hand at your mouth, palm facing you, then quickly turn it outward and down, like getting rid of hot food.",indo:"Panas",eng:"Hot",use:"Food, bath water, sun. Safety communication.",why:"Safety sign — teaches caution around heat before verbal understanding."},
+  {num:15,sign:"BIRD / BURUNG",age:"10–14 months",how:"Hold the back of your hand at your mouth, point index finger and thumb forward, then open and close them like a beak.",indo:"Burung",eng:"Bird",use:"Outdoors, picture books, animals.",why:"Nature vocabulary — supports outdoor language learning."},
 ];
 
 const DOMAIN_COLORS = {
@@ -21412,7 +21412,7 @@ function nextSigns(){
     language: [{ c: 'cream', ic: 'book', label: 'Stage', act: 'guideTop' }, { c: 'yellow', ic: 'chat', label: 'Signs', act: 'nav|signs' }, { c: 'sky', ic: 'bulb', label: 'Bilingual', act: 'nav|bilingual' }],
     bilingual: [{ c: 'cream', ic: 'book', label: 'Plan', act: 'guideTop' }, { c: 'yellow', ic: 'chat', label: 'Language', act: 'nav|language' }, { c: 'sky', ic: 'star', label: 'Reading', act: 'nav|reading' }]
   }[k];
-  B[k] = function(){ var nr = k === 'signs' ? nextSigns() : ''; return tiles(tl) + (nr ? SH('Up next', '') + nr : ''); };
+  B[k] = function(){ if (k === 'signs' && window.signGrid){ var sn = 0; try { while (sn < 14 && (state.signs || {})[sn] && state.signs[sn].learned) sn++; } catch(e){} return tiles(tl).replace('data-b54="guideTop"', 'data-s104="' + sn + '"') + SH('Tap a sign', '') + window.signGrid(); } var nr = k === 'signs' ? nextSigns() : ''; return tiles(tl) + (nr ? SH('Up next', '') + nr : ''); };
   CFG[k] = { more: 'The full plan', open: true };
 });
 
@@ -25319,6 +25319,91 @@ function start(){
   setTimeout(function(){ (window.requestIdleCallback || function(f){ setTimeout(f, 1); })(go); }, 2500);
 }
 var PHOTOS = ["bottle-*", "diaper-*", "moonlamp-off-*", "moonlamp-on-*", "bag-*", "blocks-*", "books-*", "bowl-*", "coins-*", "dropper-*", "fruit-*", "gift-*", "jars-*", "pad-*", "phones-*", "plant-*", "rings-*", "scale-*", "tape-*", "tea-*", "trophy-*", "vials-*", "bottle-1-*", "bottle-2-*", "bottle-3-*", "bottle-4-*", "bottle-5-*", "bottle-6-*", "bottle-7-*", "bottle-8-*"];
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+<style id="v104">/* v104: moving 3D signs */
+#page-signs > .b54-more{display:none !important}
+.g104{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 6px;font-family:var(--font),'DM Sans',sans-serif}
+@media (min-width:700px){.g104{grid-template-columns:repeat(4,minmax(0,1fr))}}
+html body .g104 button{position:relative;display:block;padding:0;border:0;border-radius:24px;overflow:hidden;background:#fff !important;color:#2B2230 !important;text-align:left;font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.g104 button:active{transform:scale(.98)}
+.g104 img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+html body .g104 b{display:block;padding:10px 14px 0;font:800 17px/1.15 var(--font-display);color:inherit !important}
+html body .g104 i{display:block;padding:2px 14px 12px;font-style:normal;font-size:13px;opacity:.78;color:inherit !important}
+.g104 .ok{position:absolute;right:10px;top:10px;width:30px;height:30px;border-radius:15px;background:#1F7A54;display:grid;place-items:center}
+html body.night-mode .g104 button{background:#2E2838 !important;color:#FFF4EA !important}
+body.night-mode .g104 img,body.night-mode #s104 .pic img{filter:brightness(.88)}
+.n104{margin:14px 2px 4px;font-size:13px;line-height:1.45;opacity:.8}
+/* the pop-up */
+#s104{position:fixed;inset:0;z-index:3090;display:flex;align-items:flex-end;justify-content:center;font-family:var(--font),'DM Sans',sans-serif}
+#s104 .sc{position:absolute;inset:0;background:rgba(24,18,30,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:s104f .25s both}
+#s104 .cd{position:relative;width:min(460px,100%);max-height:calc(100% - env(safe-area-inset-top,0px) - 16px);overflow:auto;overscroll-behavior:contain;border-radius:32px 32px 0 0;background:#FFFBF6;color:#2B2230;outline:0;animation:s104u .42s cubic-bezier(.2,1.1,.35,1) both}
+@media (min-width:700px){#s104{align-items:center}#s104 .cd{border-radius:32px}}
+#s104 .pic{position:relative;touch-action:pan-y}
+#s104 .pic img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+#s104 button{font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#s104 button:focus-visible{outline:3px solid #7A5CFF;outline-offset:2px}
+#s104 .rd{position:absolute;width:46px;height:46px;padding:0;border:0;border-radius:23px;background:rgba(255,255,255,.82) !important;color:#2B2230 !important;display:grid;place-items:center}
+#s104 .x{right:14px;top:14px}#s104 .pv{left:12px;bottom:14px}#s104 .nx{right:12px;bottom:14px}
+#s104 .sl{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);height:46px;padding:0 20px;border:0;border-radius:23px;background:rgba(255,255,255,.82) !important;color:#2B2230 !important;font-weight:700;font-size:15px;white-space:nowrap}
+#s104 .sl[aria-pressed=true]{background:#2B2230 !important;color:#fff !important}
+#s104 .bd{padding:18px 22px calc(20px + env(safe-area-inset-bottom,0px))}
+#s104 h2{margin:0;font:800 30px/1.05 var(--font-display);letter-spacing:-.02em;color:inherit}
+#s104 .id{margin:3px 0 12px;font-size:16px;font-weight:600;opacity:.75}
+#s104 p{margin:0 0 10px;font-size:15.5px;line-height:1.45;color:inherit}
+#s104 p b{font-weight:700}
+#s104 .ln{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;height:56px;margin-top:14px;border:0;border-radius:28px;background:#2B2230 !important;color:#fff !important;font-weight:700;font-size:16.5px}
+#s104 .ln.on{background:#D6EFDF !important;color:#14573A !important}
+body.night-mode #s104 .cd{background:#28222F;color:#FFF4EA}
+body.night-mode #s104 .ln{background:#F5CBA2 !important;color:#2B2230 !important}body.night-mode #s104 .ln.on{background:#24513C !important;color:#D6F5E4 !important}
+#s104.out{pointer-events:none}#s104.out .sc{opacity:0;transition:opacity .2s;animation:none}#s104.out .cd{transform:translateY(60px);opacity:0;transition:all .2s;animation:none}
+@keyframes s104f{from{opacity:0}}@keyframes s104u{from{transform:translateY(100%)}}
+@media (prefers-reduced-motion:reduce){#s104 *{animation:none !important;transition:none !important}}
+</style>
+<script id="v104js">(function(){
+'use strict';
+/* v104. Shows BABY_SIGNS with moving pictures. "Learned" still goes through the app's own toggleSign, nothing else is written. */
+function src(i, k){ return 'photos/v1/sign' + i + '-' + k + '.webp'; }
+function q(s, r){ return (r || document).querySelector(s); }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]; }); }
+function got(i){ return !!((state.signs || {})[i] && state.signs[i].learned); }
+function name(s){ return { 'Eat / Food': 'Eat', 'Water / Drink': 'Water', 'All done / Finished': 'All done', 'Mom / Mama': 'Mama', 'Dad / Papa': 'Papa', 'Hurt / Pain': 'Hurt' }[s.eng] || s.eng; }
+function indo(s){ return { 'Mama / Ibu': 'Ibu', 'Papa / Ayah': 'Ayah' }[s.indo] || s.indo; }
+var OK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';
+var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+window.signGrid = function(){
+  return '<div class="g104">' + BABY_SIGNS.map(function(s, i){ return '<button type="button" data-s104="' + i + '" aria-label="' + esc(name(s)) + ', ' + esc(indo(s)) + (got(i) ? ', learned' : '') + '"><img alt="" src="' + src(i, 'p') + '" data-i="' + i + '" loading="lazy"><b>' + esc(name(s)) + '</b><i>' + esc(indo(s)) + '</i>' + (got(i) ? '<span class="ok" style="color:#fff">' + OK + '</span>' : '') + '</button>'; }).join('') + '</div><p class="n104">Say the word out loud each time you sign. Signing does not delay speech.</p>';
+};
+/* only the signs on screen move */
+var io = !still && window.IntersectionObserver ? new IntersectionObserver(function(L){ L.forEach(function(e){ var m = e.target, i = m.dataset.i, on = e.isIntersecting && !q('#s104'), u = src(i, on ? 's' : 'p'); if (m.getAttribute('src') === u) return; if (on){ var n = new Image(); m.dataset.w = '1'; n.onload = function(){ if (m.dataset.w) m.src = u; }; n.src = u; } else { delete m.dataset.w; m.src = u; } }); }, { rootMargin: '40px' }) : null;
+function watch(){ if (io) [].forEach.call(document.querySelectorAll('.g104 img:not([data-o])'), function(m){ m.dataset.o = '1'; io.observe(m); }); }
+function rest(on){ if (!io) return; [].forEach.call(document.querySelectorAll('.g104 img'), function(m){ io.unobserve(m); if (on){ delete m.dataset.w; m.src = src(m.dataset.i, 'p'); } else io.observe(m); }); }
+/* slow motion: the same file with every frame held longer */
+var slowU = {};
+function bytes(u){ return /^data:/.test(u) ? Promise.resolve(Uint8Array.from(atob(u.split(',')[1]), function(c){ return c.charCodeAt(0); })) : fetch(u).then(function(r){ if (!r.ok) throw 0; return r.arrayBuffer(); }).then(function(b){ return new Uint8Array(b); }); }
+function slow(i){
+  if (slowU[i]) return Promise.resolve(slowU[i]);
+  return bytes(src(i, 'b')).then(function(b){ b = b.slice(); var p = 12; while (p + 8 <= b.length){ var id = String.fromCharCode(b[p], b[p+1], b[p+2], b[p+3]), n = b[p+4] | b[p+5] << 8 | b[p+6] << 16 | b[p+7] << 24; if (id === 'ANMF'){ var o = p + 20, d = Math.round((b[o] | b[o+1] << 8 | b[o+2] << 16) * 2.4); b[o] = d & 255; b[o+1] = d >> 8 & 255; b[o+2] = d >> 16 & 255; } p += 8 + n + (n & 1); } return slowU[i] = URL.createObjectURL(new Blob([b], { type: 'image/webp' })); });
+}
+var A = function(d){ return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; };
+function open(i){
+  if (q('#s104')) return;
+  var w = document.createElement('div'), sl = false, back = document.activeElement; w.id = 's104'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 's104t');
+  w.innerHTML = '<div class="sc"></div><div class="cd" tabindex="-1"><div class="pic"><img alt=""><button type="button" class="rd x" aria-label="Close">' + A('M6 6l12 12M18 6L6 18') + '</button><button type="button" class="rd pv" aria-label="Previous sign">' + A('M15 5l-7 7 7 7') + '</button><button type="button" class="sl" aria-pressed="false">Slow motion</button><button type="button" class="rd nx" aria-label="Next sign">' + A('M9 5l7 7-7 7') + '</button></div><div class="bd"><div class="tx" aria-live="polite"></div><button type="button" class="ln"></button></div></div>';
+  var im = q('.pic img', w), b1 = q('.sl', w), tok = 0;
+  function pic(){ var t = ++tok, k = i; if (sl) slow(k).then(function(u){ if (t === tok) im.src = u; }, function(){ if (t === tok){ sl = false; b1.setAttribute('aria-pressed', 'false'); } }); else im.src = src(k, 'b'); }
+  function learn(){ var b = q('.ln', w), g = got(i); b.className = 'ln' + (g ? ' on' : ''); b.innerHTML = g ? OK + 'Learned' : 'Mark as learned'; b.setAttribute('aria-pressed', g ? 'true' : 'false'); }
+  function to(n){ i = (n + BABY_SIGNS.length) % BABY_SIGNS.length; var s = BABY_SIGNS[i]; im.src = src(i, 'p'); im.alt = 'A person signing ' + name(s); pic(); q('.tx', w).innerHTML = '<h2 id="s104t">' + esc(name(s)) + '</h2><div class="id">' + esc(indo(s)) + ' &middot; from ' + esc(s.age.replace(/[^\x20-\x7E]+/g, ' to ')) + '</div><p><b>How:</b> ' + esc(s.how) + '</p><p><b>When:</b> ' + esc(s.use.replace(/ \u2014 /g, ', ')) + '</p>'; learn(); }
+  function shut(){ document.removeEventListener('keydown', key, true); w.classList.add('out'); setTimeout(function(){ w.remove(); rest(false); var f = q('[data-s104="' + i + '"]') || back; try { f.focus({ preventScroll: true }); } catch(e){} }, 190); }
+  function key(e){ if (e.key === 'Escape') shut(); else if (e.key === 'ArrowRight') to(i + 1); else if (e.key === 'ArrowLeft') to(i - 1); else if (e.key === 'Tab'){ var F = [].slice.call(w.querySelectorAll('button')), n = F.indexOf(document.activeElement); e.preventDefault(); F[(n + (e.shiftKey ? -1 : 1) + F.length) % F.length].focus(); } }
+  w.addEventListener('click', function(e){ var t = e.target; if (t.closest('.x,.sc')) shut(); else if (t.closest('.pv')) to(i - 1); else if (t.closest('.nx')) to(i + 1); else if (t.closest('.sl')){ sl = !sl; b1.setAttribute('aria-pressed', sl ? 'true' : 'false'); pic(); } else if (t.closest('.ln')){ window.toggleSign(i); learn(); rest(true); } });
+  var x0 = null, P = q('.pic', w); w.addEventListener('touchstart', function(e){ e.stopPropagation(); x0 = P.contains(e.target) ? e.touches[0].clientX : null; }, { passive: true }); w.addEventListener('touchmove', function(e){ e.stopPropagation(); }, { passive: true });
+  w.addEventListener('touchend', function(e){ e.stopPropagation(); if (x0 == null) return; var d = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(d) > 46) to(i + (d < 0 ? 1 : -1)); });
+  document.body.appendChild(w); document.addEventListener('keydown', key, true); rest(true); to(i); q('.cd', w).focus({ preventScroll: true });
+}
+document.addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('[data-s104]'); if (b && !b.closest('#s104')) open(+b.dataset.s104); });
+function start(){ new MutationObserver(watch).observe(q('#main-content') || document.body, { childList: true, subtree: true }); watch(); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 </script>
