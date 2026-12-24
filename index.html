@@ -25364,7 +25364,8 @@ body.night-mode #s104 .ln{background:#F5CBA2 !important;color:#2B2230 !important
 <script id="v104js">(function(){
 'use strict';
 /* v104. Shows BABY_SIGNS with moving pictures. "Learned" still goes through the app's own toggleSign, nothing else is written. */
-function src(i, k){ return 'photos/v1/sign' + i + '-' + k + '.webp'; }
+var REV = { 1: 'r2', 2: 'r2' }; /* redrawn signs get a new name, because phones keep pictures */
+function src(i, k){ return 'photos/v1/sign' + i + (REV[i] || '') + '-' + k + '.webp'; }
 function q(s, r){ return (r || document).querySelector(s); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]; }); }
 function got(i){ return !!((state.signs || {})[i] && state.signs[i].learned); }
