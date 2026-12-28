@@ -13291,6 +13291,7 @@ PAGES['foods'] = function(el) {
       <button class="tab-btn active" data-filter="all" onclick="setFoodFilter('all')">All</button>
       <button class="tab-btn" data-filter="tried" onclick="setFoodFilter('tried')">Tried ✓</button>
       <button class="tab-btn" data-filter="untried" onclick="setFoodFilter('untried')">Not tried</button>
+      <button class="tab-btn" data-filter="planned" onclick="setFoodFilter('planned')">Planned</button>
       <button class="tab-btn" data-filter="allergen" onclick="setFoodFilter('allergen')">Allergens</button>
       <button class="tab-btn" data-filter="concern" onclick="setFoodFilter('concern')">Concerns</button>
       <input type="text" id="foods-search" placeholder="Search foods..."
@@ -13354,7 +13355,7 @@ PAGES['foods'] = function(el) {
     detailEl.innerHTML = `<div class="card" style="margin-bottom:12px;border-left:4px solid ${gm.color}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
         <div>
-          <div style="font-size:16px;font-weight:700;color:var(--ink)">${f[0]}. ${f[1]}</div>
+          <div style="font-size:16px;font-weight:700;color:var(--ink)">${f[7] ? '' : f[0] + '. '}${f[1]}</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">
             <span class="badge" style="background:${gm.bg};color:${gm.color}">${f[2]}</span>
             <span class="badge" style="background:${am.bg||'#f0f0f0'};color:${am.color||'#888'}">${f[3]}</span>
@@ -13364,7 +13365,7 @@ PAGES['foods'] = function(el) {
         </div>
         <button onclick="closeDetail()" style="background:none;border:none;font-size:20px;color:var(--ink-3);cursor:pointer;padding:0;line-height:1;flex-shrink:0">✕</button>
       </div>
-      <div class="detail-panel" style="margin-bottom:12px">
+      ${foodPlanLine(f[0])}<div class="detail-panel" style="margin-bottom:12px">
         <div class="dp-title">${f[7] ? 'How to prepare' : 'How to prepare · recommended'}</div>
         ${foodPrepForAge(f[6]) || '<span style="color:var(--ink-3)">No prep notes yet.</span>'}
       </div>
@@ -13403,11 +13404,13 @@ PAGES['foods'] = function(el) {
   function renderList() {
     const listEl = document.getElementById('foods-list');
     if (!listEl) return;
+    foodPlans(true);
     const q = searchQ.toLowerCase();
     const filtered = FOODS_ALL.filter((f,i) => {
       if (q && !f[1].toLowerCase().includes(q) && !f[2].toLowerCase().includes(q)) return false;
       if (filterMode === 'tried') return state.foods[i]?.tried;
       if (filterMode === 'untried') return !state.foods[i]?.tried;
+      if (filterMode === 'planned') return foodPlans()[f[0]];
       if (filterMode === 'allergen') return f[5];
       if (filterMode === 'concern') return state.foods[i]?.tried && !['None','Loved it','Liked it','Neutral',''].includes(state.foods[i]?.reaction||'None');
       // Group filter
@@ -13421,7 +13424,7 @@ PAGES['foods'] = function(el) {
 
     let html = '';
     if (filtered.length === 0) {
-      html = '<div class="empty-state" style="padding:32px 0">No foods match your search</div>';
+      html = '<div class="empty-state" style="padding:32px 0">' + (filterMode === 'planned' && !q ? 'Nothing planned from today on. Add meals in the Meal planner and they show up here.' : 'No foods match your search') + '</div>';
     }
     Object.keys(GROUP_META).forEach(g => {
       const gFoods = byGroup[g];
@@ -13433,24 +13436,17 @@ PAGES['foods'] = function(el) {
       html += `<div style="margin-bottom:8px">
         <div onclick="toggleFoodGroup('${g}')" style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:${color};border-radius:8px;cursor:pointer;user-select:none;margin-bottom:${exp?'5px':'0'}">
           <span style="font-size:13px;font-weight:600;color:#fff;flex:1">${g}</span>
-          <span style="font-size:11px;color:rgba(255,255,255,.8)">${done}/${total}</span>
+          <span style="font-size:11px;color:rgba(255,255,255,.8)">${done}/${total} tried</span>
           <div style="width:44px;height:4px;background:rgba(255,255,255,.25);border-radius:2px;overflow:hidden"><div style="height:4px;width:${total?Math.round(done/total*100):0}%;background:rgba(255,255,255,.85)"></div></div>
           <span style="color:rgba(255,255,255,.7)">${exp?'▾':'▸'}</span>
         </div>
-        ${exp ? `<div class="food-grid">
+        ${exp ? `<div class="fs8g">
           ${gFoods.map(f => {
-            const i = f[0]-1;
+            // foods added by the family sit after the first 100, so look the place up instead of using the number
+            const i = f[7] ? FOODS_ALL.findIndex(x => x[0] === f[0]) : f[0]-1;
             const s = state.foods[i]||{};
-            const am = AGE_META[f[3]]||{};
             const hasConcern = s.tried && !['None','Loved it','Liked it','Neutral',''].includes(s.reaction||'None');
-            const isSelected = selectedFood === i;
-            return `<div class="food-card ${s.tried?'tried':''} ${hasConcern?'concern':''}" onclick="selectFood(${i})"
-              style="${isSelected?'border-color:'+color+';border-width:2px;':''}" >
-              <span style="position:absolute;top:5px;right:8px;font-size:11px;color:var(--ink-3);opacity:.6">${f[0]}</span>
-              <div style="font-size:12px;font-weight:700;color:var(--ink);margin-bottom:4px;padding-right:18px;line-height:1.3">${f[1]}</div>
-              <div><span class="fage" data-age="${f[3]}" style="background:${am.bg||'#f0f0f0'};color:${am.color||'#888'}">${f[3]}</span>${f[5]?` <span class="badge" style="background:#FCEBEB;color:#C0392B;font-size:11px">allergen</span>`:''}</div>
-              ${s.tried?`<div style="font-size:11px;font-weight:600;color:${hasConcern?'#854F0B':'#0F6E56'};margin-top:4px">${s.reaction&&s.reaction!=='None'?s.reaction:'✓ Tried'}${s.ageTried?' · '+s.ageTried:''}</div>`:''}
-            </div>`;
+            return foodSticker(f, s, i, hasConcern, selectedFood === i);
           }).join('')}
         </div>` : ''}
       </div>`;
@@ -25637,6 +25633,76 @@ function start(){ var f = function(){ try { btn(); } catch(e){} }; new MutationO
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 </script>
+<style id="v108">/* v108: 100 foods as a sticker album. Tried = a full colour sticker with a tick, not yet = an empty slot */
+.fs8g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+@media(min-width:700px){.fs8g{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}}
+.fs8{position:relative;display:grid;grid-template-columns:42px minmax(0,1fr);column-gap:8px;align-items:center;min-width:0;min-height:56px;padding:6px 9px 6px 7px;border-radius:16px;font-family:var(--font);text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;
+  background:linear-gradient(transparent,transparent);border:1.5px dashed #CBC2B8;color:#6A6271}
+.fs8 .p{width:42px;height:38px;display:grid;place-items:center}
+.fs8 .b{min-width:0;display:block}
+.fs8 .p img{width:100%;height:100%;object-fit:contain;display:block;filter:grayscale(1) contrast(.8);opacity:.30}
+.fs8 .p i{width:34px;height:34px;border-radius:50% 46% 52% 48%;display:grid;place-items:center;font:800 16px/1 var(--font);font-style:normal;background:#E9E3DA;color:#6A6271}
+.fs8 .n{font-size:13px;font-weight:600;line-height:1.2;overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.fs8 .t{font-size:12px;font-weight:500;line-height:1.25;margin-top:2px;display:block}
+.fs8 .q{display:flex;flex-direction:column;gap:3px}
+.fs8 .k{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:#17694B;color:#fff}
+.fs8 .k svg{width:12px;height:12px;display:block}
+.fs8.y{background-color:#C9EFD8;border:1.5px solid #C9EFD8;color:#12382A}
+.fs8.y .n{font-weight:800}.fs8.y .t{font-weight:700}
+.fs8.y .p img{filter:none;opacity:1}.fs8.y .p i{background:#fff;color:#17694B}
+.fs8.y.w{background-color:#FFDFA0;border-color:#FFDFA0;color:#4A2B00}.fs8.w .k{background:#9A4B00}
+.fs8.s{outline:3px solid #2B2430;outline-offset:1px}
+.fs8:focus-visible{outline:3px solid #2B2430;outline-offset:2px}
+body.night-mode .fs8{border-color:#5B5367;color:#B9B1C4}
+body.night-mode .fs8 .p img{opacity:.38}body.night-mode .fs8 .p i{background:#3A3444;color:#B9B1C4}
+body.night-mode .fs8.y{background-color:#1F5F48;border-color:#1F5F48;color:#EFFFF6}
+body.night-mode .fs8.y .p img{opacity:1}body.night-mode .fs8.y .p i{background:#EFFFF6;color:#17694B}
+body.night-mode .fs8 .k{background:#9FF0C6;color:#0E3A2A}
+body.night-mode .fs8.y.w{background-color:#6E4710;border-color:#6E4710;color:#FFF3DA}body.night-mode .fs8.w .k{background:#FFD27A;color:#4A2B00}
+body.night-mode .fs8.s,body.night-mode .fs8:focus-visible{outline-color:#F6CBA0}
+/* planned in the Meal planner, not tried yet */
+.fs8.pl{background-color:#DCEBFF;border:1.5px solid #6E9FE0;color:#1D3557}
+.fs8.pl .n{font-weight:700}.fs8.pl .t{font-weight:700}.fs8.pl .p img{filter:none;opacity:.55}.fs8.pl .p i{background:#fff;color:#2A5CA8}
+.fs8 .k.c{background:#2A5CA8;color:#fff}
+body.night-mode .fs8.pl{background-color:#22395C;border-color:#6E9FE0;color:#EAF2FF}body.night-mode .fs8.pl .p img{opacity:.7}
+body.night-mode .fs8 .k.c{background:#A9CBFF;color:#142A4A}
+.fplan{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:10px 12px;border-radius:14px;background:#DCEBFF;color:#1D3557;font-size:14px;font-weight:700}
+.fplan svg{width:18px;height:18px;flex:none}
+body.night-mode .fplan{background:#22395C;color:#EAF2FF}
+/* the app recolours small text at night; keep the badges dark on their pale discs */
+body.night-mode button.fs8 .k,body.night-mode button.fs8 .k *{color:#0E3A2A !important}
+body.night-mode button.fs8 .k.c,body.night-mode button.fs8 .k.c *{color:#142A4A !important}
+body.night-mode button.fs8.w .k:not(.c),body.night-mode button.fs8.w .k:not(.c) *{color:#4A2B00 !important}
+body.night-mode button.fs8.y .p i{color:#17694B !important}body.night-mode button.fs8.pl .p i{background:#EAF2FF;color:#2A5CA8 !important}
+.fs8.y{grid-template-columns:42px minmax(0,1fr) auto}
+</style>
+<script id="v108js">(function(){
+'use strict';
+/* v108: one food on the 100 Foods page. Only draws; it never changes anything saved. */
+var E = function(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+var TICK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.6 6.4 12 13 4.6"/></svg>', BANG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M8 3v6M8 12.6v.1"/></svg>';
+var CAL = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.4" y="3.4" width="11.2" height="10" rx="2.2"/><path d="M2.6 6.9h10.8M5.4 2v2.4M10.6 2v2.4"/></svg>', memo = null, at = 0;
+/* foods in the Meal planner from today on that are not logged yet: food id -> the next day it is planned for */
+window.foodPlans = function(fresh){
+  if (!fresh && memo && Date.now() - at < 400) return memo;
+  var o = {}; try { var P = (state['mealPlan3d'] || {}).entries || {}, t = mpDayToday(); Object.keys(P).forEach(function(k){ var e = P[k]; if (!e || !Array.isArray(e.ids) || !(e.day >= t) || mpLogged(e)) return; e.ids.forEach(function(id){ if (!o[id] || e.day < o[id]) o[id] = e.day; }); }); } catch(x){}
+  memo = o; at = Date.now(); return o;
+};
+window.foodPlanWhen = function(id, short){
+  var d = window.foodPlans()[id]; if (!d) return ''; var n = d - mpDayToday(); if (n === 0) return 'today'; if (n === 1) return 'tomorrow';
+  return new Date(mpDateOf(d) + 'T12:00:00').toLocaleDateString('en-GB', short ? (n < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'short' }) : { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+};
+window.foodSticker = function(f, s, i, watch, sel){
+  var own = !!f[7], pic = '', on = !!s.tried, pl = window.foodPlanWhen(f[0]), r = s.reaction && s.reaction !== 'None' ? s.reaction : 'Tried';
+  if (!own) pic = 'photos/v1/food-' + f[0] + '.webp'; else { try { pic = localStorage.getItem('babyos_foodpic_' + f[0]) || ''; } catch(e){} if (!/^data:image\/png;base64,[\w+\/=]+$/.test(pic)) pic = ''; }
+  var sub = on ? r : pl ? 'Planned ' + window.foodPlanWhen(f[0], 1).replace(/^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$/, function(w){ return w.slice(0, 3); }) : 'From ' + parseInt(f[3], 10) + ' mo';
+  return '<button type="button" class="fs8' + (on ? ' y' : pl ? ' pl' : '') + (watch ? ' w' : '') + (sel ? ' s' : '') + '" onclick="selectFood(' + i + ')" aria-label="' + E(f[1]) + ', ' + (on ? 'tried, ' + E(r) : 'not tried yet, from ' + E(f[3])) + (pl ? ', planned ' + pl : '') + (f[5] ? ', common allergen' : '') + '">' +
+    '<span class="p">' + (pic ? '<img alt="" loading="lazy" decoding="async" src="' + pic + '">' : '<i>' + E(String(f[1]).trim().charAt(0).toUpperCase()) + '</i>') + '</span>' +
+    '<span class="b"><span class="n">' + E(String(f[1]).replace(/\s*\(.*?\)/g, '')) + '</span><span class="t">' + E(sub) + (f[5] && !on && !pl ? ' · Allergen' : '') + '</span></span>' + (on ? '<span class="q" aria-hidden="true">' + '<span class="k">' + (watch ? BANG : TICK) + '</span>' + (pl ? '<span class="k c">' + CAL + '</span>' : '') + '</span>' : '') + '</button>';
+};
+window.foodPlanLine = function(id){ window.foodPlans(true); var w = window.foodPlanWhen(id); return w ? '<div class="fplan">' + CAL + '<span>Planned for ' + w + ' in the Meal planner</span></div>' : ''; };
+})();
+</script>
 <style id="v104">/* v104: moving 3D signs */
 #page-signs > .b54-more{display:none !important}
 .g104{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 6px;font-family:var(--font),'DM Sans',sans-serif}
@@ -26984,7 +27050,7 @@ const skinOf=f=>{if(f.skin)return [f.skin,f.c,1];const c=new THREE.Color(f.c),q=
 Object.values(F).forEach(f=>{if(f.own&&f.shape==='wedge')SKIN[f.id]=skinOf(f)});
 const TILE={};
 thumbOf=(f,tile)=>{if(tile){const k=f.shape+f.c+f.skin+f.group;if(TILE[k])return TILE[k];const cv=shoot(f,112,72),o=document.createElement('canvas');o.width=168;o.height=108;o.getContext('2d').drawImage(cv,0,0,168,108);return TILE[k]=o.toDataURL()}
-  const cv=shoot(f,112,72),o=document.createElement('canvas');o.width=o.height=132;o.getContext('2d').drawImage(cv,(224-144)/2,0,144,144,0,0,132,132);return THUMB[f.id]=o.toDataURL()};
+  const cv=shoot(f,112,72),o=document.createElement('canvas');o.width=o.height=132;o.getContext('2d').drawImage(cv,(224-144)/2,0,144,144,0,0,132,132);const u=THUMB[f.id]=o.toDataURL();if(f.own&&f.id)try{localStorage.setItem('babyos_foodpic_'+f.id,u)}catch(e){}return u};
 viewOwn=f=>{const c=$('oview'),x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(shoot(f,280,180),0,0,c.width,c.height)};
 // one picture at a time, so the page never stalls
 let tq=0;fillThumbs=()=>{clearTimeout(tq);const e=[...document.querySelectorAll('.fi.live[data-th]:not([data-ok])')].find(e=>{if(e.closest('#list')){const a=e.getBoundingClientRect(),b=$('list').getBoundingClientRect();return a.top<b.bottom+240&&a.bottom>b.top-240}return true});if(!e)return;const id=+e.dataset.th,f=F[id];
