@@ -6751,7 +6751,7 @@ const FOODS_RECOMMENDED = [
 // Custom foods carry an isCustom flag (index 7) so they can be edited/removed.
 function getFoodsAll() {
   const custom = (state.customFoods || []).map(cf => [cf.id, cf.name, cf.group, cf.age, cf.texture, !!cf.allergen, cf.prep || '', true]);
-  return FOODS_RECOMMENDED.concat(custom);
+  return FOODS_RECOMMENDED.concat(custom, window.extraFoods ? extraFoods(custom) : []);
 }
 Object.defineProperty(window, 'FOODS_ALL', { get: getFoodsAll, configurable: true });
 
@@ -13301,6 +13301,7 @@ PAGES['foods'] = function(el) {
     <div style="margin:10px 0">
       <button onclick="toggleAddFood()" id="add-food-btn" style="width:100%;padding:11px;border:1.5px dashed var(--teal,#2D8F8F);background:transparent;color:var(--teal,#2D8F8F);border-radius:10px;font-weight:600;font-size:14px;cursor:pointer;font-family:var(--font)">+ Add your own food</button>
       <div id="add-food-form" style="display:none;margin-top:10px;padding:14px;background:var(--card,#fff);border:1px solid var(--line,#eee);border-radius:12px"></div>
+      <div id="hal-row">${halalRow()}</div>
     </div>
     <div id="foods-detail"></div>
     <div id="foods-list"></div>
@@ -13330,7 +13331,7 @@ PAGES['foods'] = function(el) {
       progEl.innerHTML = pctBar(done2, '#2D8F8F', 8) +
         '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:8px">' +
         Object.keys(GROUP_META).map(g => {
-          const t = FOODS_ALL.filter(f=>f[2]===g).length;
+          const t = FOODS_ALL.filter((f,i)=>f[2]===g&&foodShow(f,i)).length;
           const d = FOODS_ALL.filter((f,i)=>f[2]===g&&state.foods[i]?.tried).length;
           const {color} = GROUP_META[g];
           const isActive = filterMode === g;
@@ -13355,7 +13356,7 @@ PAGES['foods'] = function(el) {
     detailEl.innerHTML = `<div class="card" style="margin-bottom:12px;border-left:4px solid ${gm.color}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
         <div>
-          <div style="font-size:16px;font-weight:700;color:var(--ink)">${f[7] ? '' : f[0] + '. '}${f[1]}</div>
+          <div style="font-size:16px;font-weight:700;color:var(--ink)">${f[7] || f[0] > 100 ? '' : f[0] + '. '}${f[1]}</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">
             <span class="badge" style="background:${gm.bg};color:${gm.color}">${f[2]}</span>
             <span class="badge" style="background:${am.bg||'#f0f0f0'};color:${am.color||'#888'}">${f[3]}</span>
@@ -13407,6 +13408,7 @@ PAGES['foods'] = function(el) {
     foodPlans(true);
     const q = searchQ.toLowerCase();
     const filtered = FOODS_ALL.filter((f,i) => {
+      if (!foodShow(f,i)) return false;
       if (q && !f[1].toLowerCase().includes(q) && !f[2].toLowerCase().includes(q)) return false;
       if (filterMode === 'tried') return state.foods[i]?.tried;
       if (filterMode === 'untried') return !state.foods[i]?.tried;
@@ -13430,7 +13432,7 @@ PAGES['foods'] = function(el) {
       const gFoods = byGroup[g];
       if (!gFoods || !gFoods.length) return;
       const {color, bg} = GROUP_META[g];
-      const total = FOODS_ALL.filter(f=>f[2]===g).length;
+      const total = FOODS_ALL.filter((f,i)=>f[2]===g&&foodShow(f,i)).length;
       const done = FOODS_ALL.filter((f,i)=>f[2]===g&&state.foods[i]?.tried).length;
       const exp = expandedGroups[g] !== false;
       html += `<div style="margin-bottom:8px">
@@ -13443,7 +13445,7 @@ PAGES['foods'] = function(el) {
         ${exp ? `<div class="fs8g">
           ${gFoods.map(f => {
             // foods added by the family sit after the first 100, so look the place up instead of using the number
-            const i = f[7] ? FOODS_ALL.findIndex(x => x[0] === f[0]) : f[0]-1;
+            const i = f[7] || f[0] > 100 ? FOODS_ALL.findIndex(x => x[0] === f[0]) : f[0]-1;
             const s = state.foods[i]||{};
             const hasConcern = s.tried && !['None','Loved it','Liked it','Neutral',''].includes(s.reaction||'None');
             return foodSticker(f, s, i, hasConcern, selectedFood === i);
@@ -13473,6 +13475,7 @@ PAGES['foods'] = function(el) {
   }
 
   // ── EXPOSED FUNCTIONS ───────────────────────────────────────────────────────
+  window.foodsDraw = () => { const h = document.getElementById('hal-row'); if (h) h.innerHTML = halalRow(); render(); };
   window.setFoodFilter = (f) => {
     filterMode = f;
     selectedFood = null;
@@ -13580,6 +13583,7 @@ PAGES['foods'] = function(el) {
     const texture = (document.getElementById('cf-texture')?.value||'').trim();
     const prep = (document.getElementById('cf-prep')?.value||'').trim();
     const allergen = !!document.getElementById('cf-allergen')?.checked;
+    if (halalOn() && notHalal(name)) { toastAlert('Halal only is on. Turn it off to add this food.', 'warn'); return; }
     if (!Array.isArray(state.customFoods)) state.customFoods = [];
 
     // Duplicate / similar detection (skip when the name is unchanged during an edit).
@@ -14101,7 +14105,7 @@ function foodMealHistoryHTML(foodId) {
 
 // Only real food groups (exclude developmental categories that share the list)
 const FOOD_GROUPS = ['Vegetables','Fruits','Grains & Carbs','Protein — Meat & Fish','Protein — Legumes','Dairy & Eggs','Herbs & Flavours'];
-function isRealFood(f) { return FOOD_GROUPS.includes(f[2]); }
+function isRealFood(f) { return FOOD_GROUPS.includes(f[2]) && !foodHidden(f); }
 function ageMonthsOf(f) { const m = (f[3]||'').match(/(\d+)\s*month/); return m ? parseInt(m[1]) : 6; }
 
 // Per-food stats keyed by array index (from section A)
@@ -14149,7 +14153,7 @@ function recommenderHTML() {
   const recs = nextFoodsToTry(5);
   if (!recs.length) return '';
   const gmeta = (typeof GROUP_META !== 'undefined') ? GROUP_META : {};
-  const triedCount = (typeof FOODS_ALL!=='undefined'?FOODS_ALL:[]).filter(f=>isRealFood(f)&&foodStatFor(f[0]).tried).length;
+  const triedCount = (typeof FOODS_ALL!=='undefined'?FOODS_ALL:[]).filter(f=>FOOD_GROUPS.includes(f[2])&&foodStatFor(f[0]).tried).length;
   let items = '';
   recs.forEach(r => {
     const f = r.food;
@@ -20621,7 +20625,7 @@ H.meds = function(){
 H.solids = function(){
   var tried = 0, ids = [];
   try { Object.keys(state.foods || {}).forEach(function(k){ if (state.foods[k] && state.foods[k].tried){ tried++; ids.push(k); } }); } catch(e){}
-  var total = 100; try { total = (typeof FOODS_RECOMMENDED !== 'undefined' ? FOODS_RECOMMENDED.length : 100) + A(state.customFoods).length; } catch(e){}
+  var total = 100; try { total = foodTotal(); } catch(e){}
   var W = 354, cx = 177, cy = 100, R = 84, cols = ['#8FCB5B', '#FF9A3C', '#FFE066', '#FFB347', '#D9E88A', '#E07B39', '#FF6B6B', '#6FD36F', '#3FA862', '#E8D5B0', '#FFE9A8', '#F5EBD6'];
   var g = '<circle cx="' + cx + '" cy="' + cy + '" r="' + (R + 14) + '" fill="var(--dink)" fill-opacity=".1" stroke="var(--dink)" stroke-width="3.5"/><circle cx="' + cx + '" cy="' + cy + '" r="' + (R - 12) + '" fill="rgba(0,0,0,.14)"/>';
   var ring = 20;
@@ -20837,7 +20841,7 @@ H.collection = function(id){
   var am = ageMonths() || 0;
   if (id === 'foods'){
     var t = 0; try { Object.keys(state.foods || {}).forEach(function(k){ if (state.foods[k] && state.foods[k].tried) t++; }); } catch(e){}
-    var tot = 100; try { tot = FOODS_RECOMMENDED.length + A(state.customFoods).length; } catch(e){}
+    var tot = 100; try { tot = foodTotal(); } catch(e){}
     return stickers(t, tot, 15, 'Sticker book', 'Every first goes in the book', [t + ' collected', Math.max(0, tot - t) + ' to find']);
   }
   if (id === 'signs'){
@@ -21389,7 +21393,7 @@ B.guide = function(id){
 /* ================= COLLECTIONS ================= */
 B.foods = function(){
   var done = [], tried, left = 0;
-  try { FOODS_ALL.forEach(function(f, i){ var s = (state.foods || {})[i]; if (s && s.tried) done.push({ i: i, f: f, s: s }); }); left = FOODS_ALL.length - done.length; } catch(e){}
+  try { FOODS_ALL.forEach(function(f, i){ var s = (state.foods || {})[i]; if (s && s.tried) done.push({ i: i, f: f, s: s }); }); left = foodTotal() - done.length; } catch(e){}
   tried = done.length;
   var rows = done.slice(-2).reverse().map(function(x){ var r = x.s.reaction && x.s.reaction !== 'None' ? x.s.reaction : ''; return R(ic('star', 20), x.f[1], (x.s.ageTried ? 'Tried at ' + x.s.ageTried : 'Tried') + (r ? ', ' + r.toLowerCase() : ''), r === 'Loved it' ? 'Loved' : 'Tried', 'foodOpen|' + x.i); }).join('');
   return tiles([{ c: 'cream', ic: 'check', label: 'Collect', act: 'foodList|all' }, { c: 'yellow', ic: 'heart', label: 'Loved', act: 'foodList|tried' }, { c: 'sky', ic: 'bulb', label: 'To try', act: 'foodList|untried' }]) +
@@ -23854,7 +23858,7 @@ function solRecent(){ var seen = {}, out = []; (state.solidsLog || []).slice().s
 function setH(el, h){ if (el && el._h !== h){ el._h = h; el.innerHTML = h; } }
 function solSync(){
   if (!S || S.kind !== 'solids') return;
-  var chips = $('v86-chips'), res = $('v86-res'), q = v('v86-fs').toLowerCase(), list = solList();
+  var chips = $('v86-chips'), res = $('v86-res'), q = v('v86-fs').toLowerCase(), list = solList().filter(function(f){ return !foodHidden(f); }), okId = function(id){ return list.some(function(f){ return f[0] === id; }); };
   var picked = S.foods.map(function(id){ var nw = solIsNew(id); return '<button type="button" class="v86-chip' + (nw ? ' new' : '') + '" data-v86="sx|' + id + '">' + esc(solName(id)) + (nw ? '<em>New</em>' : '') + '<i>×</i></button>'; })
     .concat(S.custom.map(function(n, k){ return '<button type="button" class="v86-chip" data-v86="sxc|' + k + '">' + esc(n) + '<i>×</i></button>'; }));
   setH(chips, picked.join('') || '<span class="v86-nofood">No foods yet. Find one below.</span>');
@@ -23871,10 +23875,10 @@ function solSync(){
     } else if (S.intro){
       ids = list.filter(function(f){ return solIsNew(f[0]) && S.foods.indexOf(f[0]) < 0; }).slice(0, 8).map(function(f){ return f[0]; }); head = 'Ready to try';
     } else {
-      ids = solRecent().filter(function(id){ return S.foods.indexOf(id) < 0; }); head = ids.length ? 'Recent foods' : 'Ideas to start';
+      ids = solRecent().filter(function(id){ return S.foods.indexOf(id) < 0 && okId(id); }); head = ids.length ? 'Recent foods' : 'Ideas to start';
       if (!ids.length) ids = list.slice(0, 8).map(function(f){ return f[0]; });
     }
-    var exact = q && list.some(function(f){ return String(f[1]).toLowerCase() === q; });
+    var exact = q && halalOn() && notHalal(q) || q && list.some(function(f){ return String(f[1]).toLowerCase() === q; });
     setH(res, (head ? '<div class="v86-rh">' + head + '</div>' : '') + '<div class="v86-rl">' + ids.map(function(id){ return '<button type="button" data-v86="sf|' + id + '">' + esc(solName(id)) + (solIsNew(id) ? '<em>New</em>' : '') + '</button>'; }).join('') +
       (q && !exact ? '<button type="button" class="add" data-v86="sc">+ Add “' + esc(v('v86-fs')) + '”</button>' : '') + '</div>');
   }
@@ -25694,7 +25698,7 @@ window.foodPlanWhen = function(id, short){
 };
 window.foodSticker = function(f, s, i, watch, sel){
   var own = !!f[7], pic = '', on = !!s.tried, pl = window.foodPlanWhen(f[0]), r = s.reaction && s.reaction !== 'None' ? s.reaction : 'Tried';
-  if (!own) pic = 'photos/v1/food-' + f[0] + '.webp'; else { try { pic = localStorage.getItem('babyos_foodpic_' + f[0]) || ''; } catch(e){} if (!/^data:image\/png;base64,[\w+\/=]+$/.test(pic)) pic = ''; }
+  if (!own || f[0] === 3001) pic = 'photos/v1/food-' + f[0] + '.webp'; else { try { pic = localStorage.getItem('babyos_foodpic_' + f[0]) || ''; } catch(e){} if (!/^data:image\/png;base64,[\w+\/=]+$/.test(pic)) pic = ''; }
   var sub = on ? r : pl ? 'Planned ' + window.foodPlanWhen(f[0], 1).replace(/^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day$/, function(w){ return w.slice(0, 3); }) : 'From ' + parseInt(f[3], 10) + ' mo';
   return '<button type="button" class="fs8' + (on ? ' y' : pl ? ' pl' : '') + (watch ? ' w' : '') + (sel ? ' s' : '') + '" onclick="selectFood(' + i + ')" aria-label="' + E(f[1]) + ', ' + (on ? 'tried, ' + E(r) : 'not tried yet, from ' + E(f[3])) + (pl ? ', planned ' + pl : '') + (f[5] ? ', common allergen' : '') + '">' +
     '<span class="p">' + (pic ? '<img alt="" loading="lazy" decoding="async" src="' + pic + '">' : '<i>' + E(String(f[1]).trim().charAt(0).toUpperCase()) + '</i>') + '</span>' +
@@ -26030,6 +26034,59 @@ var fs0 = B.foodStatus; B.foodStatus = function(){ var o = fs0() || {}; try { (s
 var c0 = window.closeMealPlanner; window.closeMealPlanner = function(){ c0(); if (changed){ changed = false; try { render(); } catch(e){} } };
 })();
 </script>
+<style id="v109">.hal9{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;margin-top:8px;padding:8px 14px;border:0;border-radius:16px;background:var(--card,#fff);color:var(--ink);font-family:var(--font);text-align:left;cursor:pointer}
+.hal9 span{flex:1;min-width:0}.hal9 b{display:block;font-size:14px;font-weight:700}.hal9 i{display:block;font-style:normal;font-size:12px;color:var(--ink-2,#5b5563);margin-top:1px}
+.hal9 u{flex:none;width:50px;height:30px;border-radius:15px;background:#A39CAB;position:relative;transition:background .2s;text-decoration:none}
+.hal9 u::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.hal9[aria-checked=true] u{background:#17694B}.hal9[aria-checked=true] u::after{transform:translateX(20px)}
+.hal9:focus-visible{outline:3px solid #2B2430;outline-offset:2px}
+body.night-mode .hal9[aria-checked=true] u{background:#3FBF8C}
+@media(prefers-reduced-motion:reduce){.hal9 u,.hal9 u::after{transition:none}}
+</style>
+<script id="v109js">(function(){
+'use strict';
+/* v109. 1) Chayote joins the food list. 2) "Halal only" hides pork and other non-halal foods wherever foods are picked or suggested.
+   Nothing already logged is ever changed or renamed. */
+var CH = 3001, LOOK = { k: 'V', s: 'wedge', c: '#DCE8B4', sk: '#86AD52' }, NUT = [24, .6, .5, 5.1, .2],
+  ROW = [CH, 'Chayote (labu siam)', 'Vegetables', '6 months', 'Smooth purée or soft wedges', false, 'Peel, remove the seed and steam 12 to 15 min until soft; blend or mash. Mild, juicy and easy to mix.'];
+/* tried marks are kept by position in the list. Chayote sits last until it is first used, then it is saved to the family's
+   own foods in that very position, so no other food's mark ever moves */
+window.extraFoods = function(custom){
+  return (custom || []).some(function(f){ return f && (f[0] === CH || /\b(chayote|labu siam)\b/i.test(f[1])); }) ? [] : [ROW.concat(false)];
+};
+window.extraNut = NUT; window.extraLook = LOOK;
+function adopt(){
+  var L = Array.isArray(state.customFoods) ? state.customFoods : [], at = FOODS_RECOMMENDED.length + L.length, r = state.foods && state.foods[at];
+  if (!r || !(r.tried || r.notes) || !window.extraFoods(getFoodsAll().slice(FOODS_RECOMMENDED.length).filter(function(f){ return f[7]; })).length) return;
+  state.customFoods = L.concat({ id: CH, name: ROW[1], group: ROW[2], age: ROW[3], texture: ROW[4], prep: ROW[6], allergen: false, nut: NUT, look: LOOK });
+  save0.call(window, 'customFoods');
+}
+var save0 = window.saveState, w = function(k){ if (!k || k === 'foods') try { adopt(); } catch(e){} return save0.apply(this, arguments); };
+Object.keys(save0).forEach(function(k){ w[k] = save0[k]; }); window.saveState = w;
+
+/* ---------- Halal only ---------- */
+var BAD = /\b(pork|bacon|ham|lard|prosciutto|pancetta|chorizo|babi|samcan|char ?siu|bak ?kut ?teh|wine|rum|mirin|sake|beer|brandy|whisk(e)?y|ang ?ciu|arak)\b/i, OK = /\b(beef|sapi|turkey|kalkun|chicken|ayam|lamb|halal|vegan|vinegar|cuka)\b/i;
+window.halalOn = function(){ return state.halalOnly === true; };
+window.notHalal = function(name){ var s = String(name || ''); return BAD.test(s) && !(OK.test(s) && !/\b(pork|babi|lard)\b/i.test(s)); };
+/* f is a food row. Hidden = the option is on and the food is not halal */
+window.foodHidden = function(f){ return !!f && window.halalOn() && window.notHalal(f[1]); };
+/* on the 100 foods page a food already tried stays, so its history is never lost */
+window.foodShow = function(f, i){ return !window.foodHidden(f) || !!(state.foods && state.foods[i] && state.foods[i].tried); };
+window.foodTotal = function(){ return FOODS_ALL.filter(window.foodShow).length; };
+window.setHalalOnly = function(v){
+  state.halalOnly = !!v; saveState('halalOnly');
+  var n = 0; if (v) try { var P = (state.mealPlan3d || {}).entries || {}, t = mpDayToday(), all = FOODS_ALL; Object.keys(P).forEach(function(k){ var e = P[k]; if (e && e.day >= t && (e.ids || []).some(function(id){ return window.foodHidden(all.filter(function(f){ return f[0] === id; })[0]); })) n++; }); } catch(e){}
+  return !v ? 'All foods are shown' : n ? 'Hidden. ' + n + (n > 1 ? ' planned meals still have' : ' planned meal still has') + ' a non-halal food' : 'Non-halal foods are hidden';
+};
+window.halalRow = function(){
+  var on = window.halalOn(); return '<button type="button" class="hal9" role="switch" aria-checked="' + on + '" onclick="toast(setHalalOnly(!halalOn()));foodsDraw()"><span><b>Halal only</b><i>Hides pork and other non-halal foods</i></span><u></u></button>';
+};
+var B = window.babyosBridge; if (B){
+  var f0 = B.foods; B.foods = function(){ return f0().concat(getFoodsAll().filter(function(f){ return f[0] === CH && !f[7]; })); };
+  B.halal = window.halalOn; B.setHalal = window.setHalalOnly; B.notHalal = window.notHalal; B.extra = function(){ return { id: CH, c: LOOK.c, sk: LOOK.sk, s: LOOK.s, nut: NUT, nid: 'Labu siam' }; };
+}
+})();
+</script>
 <template id="solids3d-tpl">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&display=swap" rel="stylesheet">
@@ -26150,6 +26207,7 @@ h2{font-size:22px;margin:26px 0 4px;font-weight:800;line-height:1.2}
 <div class="picker">
   <label for="q" class="sub" style="display:block;margin:0 0 6px">Add foods</label>
   <input id="q" type="search" placeholder="Search foods, e.g. salmon" autocomplete="off">
+  <button class="hal" id="hal" role="switch" aria-checked="false"><span><b>Halal only</b><small>Hides pork and other non-halal foods</small></span><u></u></button>
   <div class="cats" id="cats"></div>
   <div class="list" id="list"></div>
 </div>
@@ -26217,6 +26275,9 @@ h2{font-size:22px;margin:26px 0 4px;font-weight:800;line-height:1.2}
 .addown i{width:44px;height:44px;border-radius:12px;background:var(--sel);color:var(--selink);display:grid;place-items:center;font:800 24px/1 "DM Sans",sans-serif;flex:none}
 .addown b{display:block;font-weight:700}.addown small{display:block;font-size:12px;color:var(--soft)}
 .rowx{display:flex;align-items:center;border-bottom:1px solid var(--line)}.rowx .row{border:0;flex:1;width:auto}.rowx .ed{flex:none;height:44px;border:0;background:var(--chip);border-radius:12px;padding:0 12px;font-size:13px;font-weight:700;margin-left:8px}
+.hal{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;border:0;background:none;padding:4px 2px;text-align:left}.hal span{flex:1}.hal b{display:block;font-size:14px;font-weight:700}.hal small{display:block;font-size:12px;color:var(--soft)}
+.hal u{flex:none;width:50px;height:30px;border-radius:15px;background:#A39CAB;position:relative;transition:background .2s}.hal u::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
+.hal[aria-checked=true] u{background:#2E8B66}.hal[aria-checked=true] u::after{transform:translateX(20px)}
 .fi.live{background:var(--chip) center/cover no-repeat!important}
 .opanel{padding-top:14px}.ohd{display:flex;align-items:center;gap:10px}.ohd h2{flex:1}.ox{width:44px;height:44px;border-radius:22px;border:0;background:var(--chip);font-size:22px;line-height:1}
 .oshow{margin:8px -16px 4px;height:180px;background:var(--paper);display:grid;place-items:center;overflow:hidden}.oshow canvas{height:180px;width:280px;display:block}
@@ -26427,7 +26488,7 @@ katuk,sweet leaf,daun katuk|V|leaf|#3E7C3A|59,6.4,1,9.9,2.7
 seaweed,nori,wakame,rumput laut|V|leaf|#2C4A34|45,3,.6,9.1,2.2
 cabbage,kol,kubis|V|leaf|#CFE0A6|23,1.3,.1,5.5,.2
 lettuce,selada|V|leaf|#93C256|15,1.4,.2,2.9,.9
-chayote,labu siam|V|chunk|#BFD98E|24,.6,.5,5.1,.2
+chayote,labu siam|V|wedge|#DCE8B4|24,.6,.5,5.1,.2|6||#86AD52
 sponge gourd,luffa,oyong,gambas|V|coin|#A9C97A|20,1.2,.2,4.4,.4
 daikon,radish,lobak|V|coin|#F2EEE0|17,.7,.2,3.4,.2
 long bean,yardlong bean,kacang panjang|V|strip|#5C9C43|47,2.5,.1,9.2,1
@@ -26537,6 +26598,9 @@ function guess(name){const n=plain(name);if(n.trim().length<3)return null;let be
   RAW.forEach(r=>{const f=F[r[0]];[r[1],ID_NAME[r[0]],...(String(r[1]).match(/\(([^)]*)\)/g)||[]).flatMap(x=>x.replace(/[()]/g,'').split('/'))].forEach(w=>String(w||'').split(' / ').forEach(v=>{const p=plain(v);if(p.length>4&&n.includes(p)&&p.length>bl){bl=p.length;best={k:groupKind(f),s:SKIN0[f.id]?'wedge':f.shape,c:SKIN0[f.id]?SKIN0[f.id][1]:f.c,n:NUT[f.id],a:f.from,al:f.allergen,sk:SKIN0[f.id]?SKIN0[f.id][0]:'',src:f.name,exact:false}}}))});
   return best}
 const SKIN0={12:['#c8691f','#f4a742'],4:['#dba766','#f2a141'],17:['#cf3424','#ee6a4e'],23:['#c5342b','#f5ebca'],24:['#a9b545','#f3edd2'],26:['#dc6244','#f7bd5c'],27:['#d98b35','#f3803f'],28:['#47203c','#e39a4a'],32:['#d8c99a','#f6a85c'],33:['#e88f32','#f7b04e'],35:['#2f6b35','#ec4a55'],37:['#e3b63c','#f7d34d'],38:['#f08a1d','#f79a2a'],99:['#432640','#cf6670']};
+const XF=BR&&BR.extra?BR.extra():null;
+if(XF&&F[XF.id]){const f=F[XF.id];f.c=XF.c;f.shape=XF.s;NUT[XF.id]=XF.nut;SKIN0[XF.id]=[XF.sk,XF.c]}
+const isHal=()=>!!(BR&&BR.halal&&BR.halal()),hid=f=>!!f&&isHal()&&BR.notHalal(f.name);
 const OWN=[];
 const okNut=n=>Array.isArray(n)&&n.length===5&&n.every(v=>typeof v==='number'&&isFinite(v)&&v>=0);
 // a food saved in the app (here or on the Solids page) becomes a planner food; anything it lacks is worked out from its name
@@ -26661,9 +26725,10 @@ let own=new Set(['stove','ricecooker','blender']),kitchenSet=false;
 // ready once the names above exist
 Object.keys(PANTRY).forEach(k=>{NUT[k]=PANTRY[k][4];ID_NAME[k]=PANTRY[k][1]});
 const PREP={V:'Steam 12 min until soft.',F:'Wash, peel and remove any seeds, then chop or mash.',D:'Ready to use. Choose plain, full-fat and pasteurised.'};
-const prepOwn=f=>{f.prep0=f.prep;if(!f.prep)f.prep=PREP[f.kd]||'';if(f.nid)ID_NAME[f.id]=f.nid};
+const prepOwn=f=>{f.prep0=XF&&f.id===XF.id&&/^Peel, remove the seed and steam 12/.test(f.prep)?'':f.prep;if(!f.prep)f.prep=PREP[f.kd]||'';if(f.nid)ID_NAME[f.id]=f.nid};
 try{(BR&&BR.own?BR.own():[]).forEach(takeOwn)}catch(e){}
 OWN.forEach(i=>prepOwn(F[i]));
+if(XF)ID_NAME[XF.id]=XF.nid;
 const kGet=()=>{try{if(BR){const k=BR.get('kitchen3d');return k&&k.at?(Array.isArray(k.own)?k.own:[]):null}return JSON.parse(localStorage.getItem('babyos_kitchen3d')||'null')}catch(e){return null}};
 {const v=kGet();if(Array.isArray(v)){own=new Set(v);kitchenSet=true}}
 const saveOwn=()=>{kitchenSet=true;const a=[...own];try{if(BR)BR.set('kitchen3d',{own:a,at:Date.now()});else localStorage.setItem('babyos_kitchen3d',JSON.stringify(a))}catch(e){}};
@@ -26761,7 +26826,7 @@ function tray(){
 function list(){
   const ql=q.trim().toLowerCase();
   const inG=f=>group==='All'||(group==='Yours'?f.own:group===SF?f.cat===SF||(f.shape==='oil'&&f.kd!=='H')||f.shape==='stock':(f.cat||f.group)===group);
-  const rows=[...OWN,...RAW.map(r=>r[0]),...Object.keys(PANTRY)].map(i=>F[i]).filter(f=>f&&(ql?(f.name+' '+(ID_NAME[f.id]||'')).toLowerCase().includes(ql):inG(f)));
+  const rows=[...OWN,...RAW.map(r=>r[0]),...Object.keys(PANTRY)].map(i=>F[i]).filter(f=>f&&!hid(f)&&(ql?(f.name+' '+(ID_NAME[f.id]||'')).toLowerCase().includes(ql):inG(f)));
   const addB=`<button class="addown" id="addown"><i>+</i><span><b>${ql?'Add “'+esc(q.trim())+'”':'Add your own food'}</b><small>${ql?'Not here? Make it your own food':'It gets its own look and nutrition'}</small></span></button>`;
   const known=ql&&rows.some(f=>[f.name,ID_NAME[f.id]].some(x=>x&&plain(x)===plain(ql)));
   $('list').innerHTML=(ql&&rows.length?'':addB)+(rows.length?rows.map(f=>{const on=picked.includes(f.id);return `${f.own?'<div class="rowx">':''}<button class="row" data-f="${f.id}" aria-pressed="${on}">${fi(f.id)}<span><b>${esc(f.name)}</b>${badge(f)}<small>From ${f.from} months · ${esc(f.tex)}</small></span><span class="add">${on?'✓ Added':'+ Add'}</span></button>${f.own?`<button class="ed" data-ed="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`:''}`}).join(''):'')+(ql&&rows.length&&!known?addB:'');
@@ -26769,6 +26834,7 @@ function list(){
 }
 const chips=()=>{if(group==='Yours'&&!OWN.length)group='All';$('cats').innerHTML=['All',...(OWN.length?['Yours']:[]),SF,...GROUPS].map(g=>`<button data-g="${esc(g)}" aria-pressed="${g===group}">${esc(SHORT[g]||g)}</button>`).join('')};chips();
 $('cats').onclick=e=>{const b=e.target.closest('button');if(!b)return;group=b.dataset.g;document.querySelectorAll('#cats button').forEach(x=>x.setAttribute('aria-pressed',x===b));list()};
+{const h=$('hal'),sync=()=>h.setAttribute('aria-checked',isHal());if(!(BR&&BR.setHalal))h.style.display='none';sync();h.onclick=()=>{const t=BR.setHalal(!isHal());sync();picked=picked.filter(i=>!hid(F[i]));refresh();toast(t)}}
 $('q').oninput=e=>{q=e.target.value;list()};
 $('list').onclick=e=>{if(e.target.closest('#addown'))return openOwn(0,q.trim());const ed=e.target.closest('[data-ed]');if(ed)return openOwn(+ed.dataset.ed);const b=e.target.closest('.row');if(!b)return;const id=+b.dataset.f;
   if(picked.includes(id))picked=picked.filter(x=>x!==id);
@@ -26813,8 +26879,9 @@ const num=v=>{const x=parseFloat(String(v).trim().replace(',','.'));return isFin
 let D=null,armed=0;
 const draft=()=>({id:0,name:$('oname').value.trim()||'food',group:KBY[D.k].g,c:D.c,skin:D.sk,shape:D.s,kd:D.k,own:true});
 const CAUTION=[[/honey|madu/i,'Honey is not safe before 12 months, even cooked, because of the risk of infant botulism.'],[/stock cube|bouillon|kaldu (blok|bubuk)|bubuk kaldu|\bmsg\b|micin|masako|royco/i,'Stock cubes and powders are very salty. Homemade stock is a better choice under 2 years.'],[/\bsalt\b|garam|soy sauce|kecap|fish sauce|oyster sauce|saus tiram/i,'Very salty. Best kept out of food before 12 months.'],[/sugar|gula|syrup|sirup/i,'Added sugar is best avoided before 2 years.'],[/peanut|kacang tanah|cashew|mete|almond|walnut|kenari|hazelnut|pistachio/i,'Whole nuts can choke. Use a thinned, smooth paste.'],[/grape|anggur|longan|kelengkeng|lychee|leci|rambutan/i,'Round fruit can choke. Remove the seed and cut lengthways into quarters.']];
-const same=n=>{const p=plain(n);return Object.values(F).find(f=>f.id!==D.id&&[f.name,f.nid,ID_NAME[f.id]].some(x=>x&&plain(x)===p))};
-function autofill(){const n=$('oname').value,g=guess(n),e=$('osrc'),dup=n.trim()?same(n):null,c=CAUTION.find(x=>x[0].test(n));
+const NOHAL='Halal only is on, so this food stays hidden. Turn it off above the food list to add it.';
+const same=n=>{const p=plain(n);return Object.values(F).find(f=>f.id!==D.id&&!hid(f)&&[f.name,f.nid,ID_NAME[f.id]].some(x=>x&&plain(x)===p))};
+function autofill(){const n=$('oname').value,g=guess(n),e=$('osrc'),dup=n.trim()?same(n):null,c=isHal()&&BR.notHalal(n)?[0,NOHAL]:CAUTION.find(x=>x[0].test(n));
   $('odup').innerHTML=dup?`<div class="odup"><span><b>${esc(dup.name)}</b> is already in the list.</span><button data-add="${dup.id}">${picked.includes(dup.id)?'In the bowl':'Add it'}</button></div>`:'';
   if(g){if(!D.tk)D.k=g.k;if(!D.tl){D.s=KBY[D.k].sh.includes(g.s)||D.k===g.k?g.s:KBY[D.k].sh[0];D.c=g.c;D.sk=g.sk}if(!D.tn){setNut(D.k===g.k?g.n:KBY[D.k].nut)}if(!D.ta){$('oage').value=[6,7,8,9,10,12,24].find(a=>a>=g.a)||24;setAl(g.al)}}
   else if(!D.tn)setNut(KBY[D.k].nut);
@@ -26853,7 +26920,7 @@ $('ox').onclick=closeOwn;osheet.addEventListener('keydown',e=>{if(e.key==='Escap
 function addTo(id){if(!picked.includes(id)){if(picked.length>=6){toast('Saved. The bowl is full, so take one food out first');refresh();return}picked.push(id)}refresh();$('stage').scrollIntoView({behavior:'smooth',block:'center'})}
 $('osave').onclick=()=>{const say=t=>{const e=$('osrc');e.className='onote w';e.textContent=t;e.scrollIntoView({block:'center',behavior:'smooth'})};clearTimeout(nt);
   const nm=$('oname').value.trim(),name=nm.charAt(0).toUpperCase()+nm.slice(1);if(!name){say('Give the food a name.');$('oname').focus({preventScroll:true});return}
-  autofill();if(same(name)){say('That name is already in the list. Add it from there, or use a different name.');return}
+  autofill();if(isHal()&&BR.notHalal(name)){say(NOHAL);return}if(same(name)){say('That name is already in the list. Add it from there, or use a different name.');return}
   if(!check()){$('ocheck').scrollIntoView({block:'center',behavior:'smooth'});return}
   const isNew=!D.id,old=D.id?F[D.id]:null,o={id:D.id||0,name,group:old&&old.kd===D.k?old.group:KBY[D.k].g,age:$('oage').value+' months',allergen:D.al,prep:$('oprep').value.trim(),nut:readNut(),look:{k:D.k,s:D.s,c:D.c,sk:D.sk||''}};
   let s=null;try{s=BR&&BR.saveFood?BR.saveFood(o):Object.assign(o,{id:o.id||Date.now()})}catch(e){s=null}
@@ -27048,6 +27115,7 @@ function shoot(f,w,h){const key=w+'x'+h,W2=w*2,H2=h*2,t=TT[key]||(TT[key]=new TH
   const cv=document.createElement('canvas');cv.width=W2;cv.height=H2;const x=cv.getContext('2d'),im=x.createImageData(W2,H2);for(let y=0;y<H2;y++)im.data.set(px.subarray((H2-1-y)*W2*4,(H2-y)*W2*4),y*W2*4);x.putImageData(im,0,0);return cv}
 const skinOf=f=>{if(f.skin)return [f.skin,f.c,1];const c=new THREE.Color(f.c),q={};c.getHSL(q);c.setHSL(q.h,Math.min(1,q.s*.9),q.l*.55);return ['#'+c.getHexString(),f.c,1]};
 Object.values(F).forEach(f=>{if(f.own&&f.shape==='wedge')SKIN[f.id]=skinOf(f)});
+if(XF&&F[XF.id]&&!F[XF.id].own)SKIN[XF.id]=[XF.sk,XF.c,1.05];
 const TILE={};
 thumbOf=(f,tile)=>{if(tile){const k=f.shape+f.c+f.skin+f.group;if(TILE[k])return TILE[k];const cv=shoot(f,112,72),o=document.createElement('canvas');o.width=168;o.height=108;o.getContext('2d').drawImage(cv,0,0,168,108);return TILE[k]=o.toDataURL()}
   const cv=shoot(f,112,72),o=document.createElement('canvas');o.width=o.height=132;o.getContext('2d').drawImage(cv,(224-144)/2,0,144,144,0,0,132,132);const u=THUMB[f.id]=o.toDataURL();if(f.own&&f.id)try{localStorage.setItem('babyos_foodpic_'+f.id,u)}catch(e){}return u};
